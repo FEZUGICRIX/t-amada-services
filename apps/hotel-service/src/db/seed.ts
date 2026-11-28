@@ -2,8 +2,10 @@ import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
+import { Client } from '@elastic/elasticsearch';
 import * as schema from './schema';
 import { hotels, hotelRooms } from './schema';
+import { syncAllHotels } from '../elasticsearch/hotels-sync';
 
 interface RoomSeed {
   name: string;
@@ -356,7 +358,13 @@ async function seed() {
       stars: 4,
       locationTag: 'Имеретинская низменность, 300 м до моря',
       imageUrl: 'https://images.unsplash.com/photo-1571896349842-33c89424de2d',
-      tags: ['Семейный отдых', 'Бассейн', 'Собственный пляж', 'Детская анимация', 'Медицинский центр'],
+      tags: [
+        'Семейный отдых',
+        'Бассейн',
+        'Собственный пляж',
+        'Детская анимация',
+        'Медицинский центр',
+      ],
       hasBreakfast: true,
       availableRooms: 40,
       pricePerNight: '7800.00',
@@ -370,7 +378,13 @@ async function seed() {
       stars: 5,
       locationTag: 'Невский проспект, 200 м до Эрмитажа',
       imageUrl: 'https://images.unsplash.com/photo-1551882547-ff40c63fe5fa',
-      tags: ['Историческое здание', 'Ресторан высокой кухни', 'В центре города', 'Консьерж-сервис', 'Спа'],
+      tags: [
+        'Историческое здание',
+        'Ресторан высокой кухни',
+        'В центре города',
+        'Консьерж-сервис',
+        'Спа',
+      ],
       hasBreakfast: true,
       availableRooms: 30,
       pricePerNight: '15000.00',
@@ -447,6 +461,30 @@ async function seed() {
 
     console.log('✅ [hotel-service] Hotel rooms seeded');
     console.log('✅ [hotel-service] Seeding completed successfully!');
+
+    // Sync hotels index with Elasticsearch if available
+    try {
+      const elasticUrl = process.env.ELASTICSEARCH_URL || 'http://localhost:9200';
+      const esClient = new Client({
+        node: elasticUrl,
+        maxRetries: 1,
+        requestTimeout: 2000,
+      });
+
+      console.log(`🔍 [hotel-service] Checking Elasticsearch at ${elasticUrl}...`);
+      await syncAllHotels(esClient, db, {
+        log: (msg) => console.log(`[hotel-service-es] ${msg}`),
+        warn: (msg) => console.warn(`[hotel-service-es] ${msg}`),
+        error: (msg) => console.error(`[hotel-service-es] ${msg}`),
+      });
+      await esClient.close();
+      console.log('✅ [hotel-service] Elasticsearch hotels index synced successfully!');
+    } catch (err) {
+      console.warn(
+        '⚠️ [hotel-service] Elasticsearch sync skipped or failed during seed (Elasticsearch may be offline):',
+        (err as Error)?.message,
+      );
+    }
   } finally {
     await pool.end();
   }

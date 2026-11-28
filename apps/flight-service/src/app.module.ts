@@ -4,6 +4,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { validateEnv } from './config/env.validation';
 import { DatabaseModule } from './db/database.module';
+import { ElasticsearchModule } from './elasticsearch/elasticsearch.module';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { DatabaseModule } from './db/database.module';
       envFilePath: ['.env', 'apps/flight-service/.env'],
     }),
     DatabaseModule,
+    ElasticsearchModule,
   ],
   controllers: [AppController],
   providers: [AppService],

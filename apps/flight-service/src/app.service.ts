@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, or, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
@@ -11,12 +11,17 @@ import { BookFlightDto } from './dto/create-booking.dto';
 import { FlightResponseDto } from './dto/flight-response.dto';
 import { SearchCitiesDto } from './dto/search-cities.dto';
 import { SearchFlightsDto } from './dto/search-flights.dto';
-
-const POPULAR_CITIES = ['Москва', 'Екатеринбург', 'Санкт-Петербург', 'Сочи'] as const;
+import { CitiesSearchService } from './elasticsearch/cities-search.service';
+import { POPULAR_CITIES } from './elasticsearch/city-metadata';
 
 @Injectable()
 export class AppService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  private readonly logger = new Logger(AppService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly citiesSearchService: CitiesSearchService,
+  ) {}
 
   getHealth(): HealthResponseDto {
     return {
@@ -27,6 +32,17 @@ export class AppService {
   }
 
   async getCities(query: SearchCitiesDto): Promise<CityResponseDto[]> {
+    try {
+      return await this.citiesSearchService.searchCities(query);
+    } catch (error) {
+      this.logger.warn(
+        `Elasticsearch cities search failed: ${(error as Error)?.message}. Falling back to PostgreSQL query.`,
+      );
+      return this.getCitiesFromDb(query);
+    }
+  }
+
+  private async getCitiesFromDb(query: SearchCitiesDto): Promise<CityResponseDto[]> {
     const limit = query.limit && query.limit > 0 ? query.limit : 10;
     const search = query.query?.trim();
     const pattern = search ? `%${search.replace(/[%_\\]/g, '\\$&')}%` : undefined;
