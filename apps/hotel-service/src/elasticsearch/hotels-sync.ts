@@ -17,6 +17,14 @@ export function buildHotelDocument(hotel: Hotel, rooms: HotelRoom[]): HotelDocum
   const hasFreeCancellation = rooms.some((r) => r.availableRooms > 0 && r.hasFreeCancellation);
 
   const availableRoomsWithPrice = rooms.filter((r) => r.availableRooms > 0);
+  const maxAdultCapacity = availableRoomsWithPrice.reduce(
+    (sum, r) => sum + r.availableRooms * r.capacityAdults,
+    0,
+  );
+  const maxGuestCapacity = availableRoomsWithPrice.reduce(
+    (sum, r) => sum + r.availableRooms * (r.capacityAdults + r.capacityChildren),
+    0,
+  );
   const minPricePerNight =
     availableRoomsWithPrice.length > 0
       ? Math.min(...availableRoomsWithPrice.map((r) => Number(r.pricePerNight)))
@@ -39,6 +47,8 @@ export function buildHotelDocument(hotel: Hotel, rooms: HotelRoom[]): HotelDocum
     hasBreakfast,
     hasFreeCancellation,
     availableRooms,
+    maxAdultCapacity,
+    maxGuestCapacity,
     pricePerNight: minPricePerNight,
   };
 }
@@ -58,6 +68,21 @@ export async function ensureHotelsIndex(
         throw error;
       }
     }
+    return;
+  }
+
+  try {
+    await client.indices.putMapping({
+      index: HOTELS_INDEX,
+      properties: {
+        maxAdultCapacity: { type: 'integer' },
+        maxGuestCapacity: { type: 'integer' },
+      },
+    });
+  } catch (error) {
+    logger?.warn?.(
+      `Failed to update Elasticsearch mapping for ${HOTELS_INDEX}: ${(error as Error)?.message}`,
+    );
   }
 }
 

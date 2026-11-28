@@ -4,7 +4,7 @@ import { Client, estypes } from '@elastic/elasticsearch';
 import { DRIZZLE, DrizzleDB } from '../db/database.module';
 import { HotelResponseDto } from '../dto/hotel-response.dto';
 import { SearchHotelsDto } from '../dto/search-hotels.dto';
-import { HOTELS_INDEX, type HotelDocument } from './hotels-search.types';
+import { HOTELS_INDEX, resolveGuestRequirements, type HotelDocument } from './hotels-search.types';
 import { syncAllHotels, syncHotelById } from './hotels-sync';
 
 @Injectable()
@@ -71,6 +71,28 @@ export class HotelsSearchService implements OnModuleInit, OnModuleDestroy {
         },
       },
     });
+
+    const guestRequirements = resolveGuestRequirements(query);
+    if (guestRequirements) {
+      if (guestRequirements.requiredGuests > 0) {
+        filter.push({
+          range: {
+            maxGuestCapacity: {
+              gte: guestRequirements.requiredGuests,
+            },
+          },
+        });
+      }
+      if (guestRequirements.requiredAdults > 0) {
+        filter.push({
+          range: {
+            maxAdultCapacity: {
+              gte: guestRequirements.requiredAdults,
+            },
+          },
+        });
+      }
+    }
 
     // 2. Search by name (if provided): multi_match with fuzziness: AUTO
     if (query.name?.trim()) {

@@ -9,6 +9,23 @@ import {
 import { Request, Response } from 'express';
 import { ErrorResponseDto } from './error-response.dto';
 
+type HttpExceptionLike = {
+  getStatus(): number;
+  getResponse(): string | object;
+  name: string;
+  message: string;
+};
+
+function isHttpExceptionLike(exception: unknown): exception is HttpExceptionLike {
+  return (
+    exception instanceof HttpException ||
+    (typeof exception === 'object' &&
+      exception !== null &&
+      typeof (exception as HttpExceptionLike).getStatus === 'function' &&
+      typeof (exception as HttpExceptionLike).getResponse === 'function')
+  );
+}
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(HttpExceptionFilter.name);
@@ -18,7 +35,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
 
-    const isHttpException = exception instanceof HttpException;
+    const isHttpException = isHttpExceptionLike(exception);
     const status = isHttpException ? exception.getStatus() : HttpStatus.INTERNAL_SERVER_ERROR;
 
     let message: string | string[] = 'Internal server error';

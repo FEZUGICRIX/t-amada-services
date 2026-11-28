@@ -1,5 +1,31 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BookingStatus } from '@t-amada/common';
+
+export class BookingRoomItemResponseDto {
+  @ApiProperty({
+    example: 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22',
+    description: 'Booked room type identifier',
+  })
+  roomId: string;
+
+  @ApiPropertyOptional({
+    example: 'Стандарт двухместный',
+    description: 'Room type name',
+  })
+  roomName?: string;
+
+  @ApiProperty({
+    example: 2,
+    description: 'Number of booked rooms of this type',
+  })
+  quantity: number;
+
+  @ApiProperty({
+    example: '8500.00',
+    description: 'Price per night for this room type',
+  })
+  pricePerNight: string;
+}
 
 export class BookingResponseDto {
   @ApiProperty({
@@ -14,26 +40,39 @@ export class BookingResponseDto {
   })
   bookingReference: string;
 
+  @ApiPropertyOptional({
+    example: 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11',
+    nullable: true,
+    description: 'Booked hotel identifier',
+  })
+  hotelId?: string | null;
+
   @ApiProperty({
     example: 'b1eebc99-9c0b-4ef8-bb6d-6bb9bd380a22',
-    description: 'Booked room type identifier',
+    description: 'Primary booked room type identifier',
   })
   roomId: string;
 
   @ApiProperty({
-    example: 1,
-    description: 'Number of rooms booked',
+    example: 2,
+    description: 'Total number of rooms booked',
   })
   roomsCount: number;
 
+  @ApiPropertyOptional({
+    type: [BookingRoomItemResponseDto],
+    description: 'Booked room types breakdown',
+  })
+  items?: BookingRoomItemResponseDto[];
+
   @ApiProperty({
-    example: '2026-11-20',
+    example: '2026-12-01',
     description: 'Check-in date (YYYY-MM-DD)',
   })
   checkIn: string;
 
   @ApiProperty({
-    example: '2026-11-25',
+    example: '2026-12-05',
     description: 'Check-out date (YYYY-MM-DD)',
   })
   checkOut: string;

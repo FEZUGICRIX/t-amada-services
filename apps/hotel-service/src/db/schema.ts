@@ -53,12 +53,20 @@ export const hotelRooms = pgTable('hotel_rooms', {
   pricePerNight: numeric('price_per_night', { precision: 10, scale: 2 }).notNull(),
 });
 
+export interface DbHotelBookingItem {
+  roomId: string;
+  roomName?: string;
+  quantity: number;
+  pricePerNight: string;
+}
+
 export const hotelBookings = pgTable('hotel_bookings', {
   id: uuid('id').defaultRandom().primaryKey(),
   bookingReference: varchar('booking_reference', { length: 100 }).notNull(),
   hotelId: uuid('hotel_id').references(() => hotels.id, { onDelete: 'cascade' }),
   roomId: uuid('room_id').references(() => hotelRooms.id, { onDelete: 'cascade' }),
   roomsCount: integer('rooms_count').notNull().default(1),
+  items: jsonb('items').$type<DbHotelBookingItem[]>().notNull().default([]),
   checkIn: varchar('check_in', { length: 30 }),
   checkOut: varchar('check_out', { length: 30 }),
   status: hotelBookingStatusEnum('status')
