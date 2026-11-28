@@ -9,8 +9,8 @@ import {
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, or, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
-import { hotelBookings, hotelRooms, hotels } from './db/schema';
-import { BookingResponseDto } from './dto/booking-response.dto';
+import { hotelBookings, hotelRooms, hotels, type HotelRoom } from './db/schema';
+import { BookingResponseDto, BookingRoomItemResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
@@ -19,6 +19,12 @@ import { HotelResponseDto } from './dto/hotel-response.dto';
 import { HotelRoomResponseDto } from './dto/hotel-room-response.dto';
 import { SearchHotelsDto } from './dto/search-hotels.dto';
 import { HotelsSearchService } from './elasticsearch/hotels-search.service';
+import { resolveGuestRequirements } from './elasticsearch/hotels-search.types';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+type DrizzleTx = Parameters<Parameters<DrizzleDB['transaction']>[0]>[0];
+type RequestedRoomQuantity = { roomId: string; quantity: number };
 
 @Injectable()
 export class AppService {
@@ -64,6 +70,31 @@ export class AppService {
 
     if (query.minRooms !== undefined) {
       conditions.push(gte(hotels.availableRooms, query.minRooms));
+    }
+
+    const guestRequirements = resolveGuestRequirements(query);
+    if (guestRequirements) {
+      if (guestRequirements.requiredGuests > 0) {
+        conditions.push(
+          sql`coalesce((
+            select sum(hotel_rooms.available_rooms * (hotel_rooms.capacity_adults + hotel_rooms.capacity_children))
+            from hotel_rooms
+            where hotel_rooms.hotel_id = ${hotels.id}
+              and hotel_rooms.available_rooms > 0
+          ), 0) >= ${guestRequirements.requiredGuests}`,
+        );
+      }
+
+      if (guestRequirements.requiredAdults > 0) {
+        conditions.push(
+          sql`coalesce((
+            select sum(hotel_rooms.available_rooms * hotel_rooms.capacity_adults)
+            from hotel_rooms
+            where hotel_rooms.hotel_id = ${hotels.id}
+              and hotel_rooms.available_rooms > 0
+          ), 0) >= ${guestRequirements.requiredAdults}`,
+        );
+      }
     }
 
     if (query.city) {
@@ -204,50 +235,75 @@ export class AppService {
   }
 
   async bookHotel(dto: CreateBookingDto): Promise<BookingResponseDto> {
-    const roomsCount = dto.roomsCount ?? 1;
-
     this.resolveNights(dto.checkIn, dto.checkOut);
 
     let hotelIdToSync: string | undefined;
 
     const booking = await this.db.transaction(async (tx) => {
-      const [room] = await tx
+      const requestedItems = await this.resolveRequestedRooms(tx, dto);
+      const totalRoomsCount = requestedItems.reduce((sum, item) => sum + item.quantity, 0);
+
+      const roomIds = requestedItems.map((item) => item.roomId).sort();
+      const lockedRooms = await tx
         .select()
         .from(hotelRooms)
-        .where(eq(hotelRooms.id, dto.resourceId))
-        .for('update')
-        .limit(1);
+        .where(inArray(hotelRooms.id, roomIds))
+        .orderBy(asc(hotelRooms.id))
+        .for('update');
 
-      if (!room) {
+      if (lockedRooms.length !== roomIds.length) {
         throw new NotFoundException('Hotel room not found');
       }
 
-      if (room.availableRooms < roomsCount) {
-        throw new ConflictException('Not enough available rooms');
+      const roomById = new Map<string, HotelRoom>(lockedRooms.map((room) => [room.id, room]));
+      if (new Set(lockedRooms.map((room) => room.hotelId)).size !== 1) {
+        throw new BadRequestException('All booked rooms must belong to the same hotel');
       }
 
-      hotelIdToSync = room.hotelId;
+      const hotelId = lockedRooms[0].hotelId;
+      if (hotelId !== dto.resourceId) {
+        throw new BadRequestException(
+          'Booked rooms do not belong to the specified hotel resourceId',
+        );
+      }
 
-      await tx
-        .update(hotelRooms)
-        .set({
-          availableRooms: sql`${hotelRooms.availableRooms} - ${roomsCount}`,
-        })
-        .where(eq(hotelRooms.id, dto.resourceId));
+      for (const item of requestedItems) {
+        if (roomById.get(item.roomId)!.availableRooms < item.quantity) {
+          throw new ConflictException('Not enough available rooms');
+        }
+      }
+
+      hotelIdToSync = hotelId;
+
+      for (const item of requestedItems) {
+        await tx
+          .update(hotelRooms)
+          .set({ availableRooms: sql`${hotelRooms.availableRooms} - ${item.quantity}` })
+          .where(eq(hotelRooms.id, item.roomId));
+      }
 
       await tx
         .update(hotels)
-        .set({
-          availableRooms: sql`greatest(0, ${hotels.availableRooms} - ${roomsCount})`,
-        })
-        .where(eq(hotels.id, room.hotelId));
+        .set({ availableRooms: sql`greatest(0, ${hotels.availableRooms} - ${totalRoomsCount})` })
+        .where(eq(hotels.id, hotelId));
+
+      const responseItems: BookingRoomItemResponseDto[] = requestedItems.map((item) => {
+        const room = roomById.get(item.roomId)!;
+        return {
+          roomId: room.id,
+          roomName: room.name,
+          quantity: item.quantity,
+          pricePerNight: room.pricePerNight,
+        };
+      });
 
       const [newBooking] = await tx
         .insert(hotelBookings)
         .values({
-          hotelId: room.hotelId,
-          roomId: room.id,
-          roomsCount,
+          hotelId,
+          roomId: requestedItems[0].roomId,
+          roomsCount: totalRoomsCount,
+          items: responseItems,
           bookingReference: dto.bookingReference,
           checkIn: dto.checkIn,
           checkOut: dto.checkOut,
@@ -258,8 +314,10 @@ export class AppService {
       return {
         id: newBooking.id,
         bookingReference: newBooking.bookingReference,
+        hotelId: newBooking.hotelId,
         roomId: newBooking.roomId!,
         roomsCount: newBooking.roomsCount,
+        items: newBooking.items,
         checkIn: newBooking.checkIn,
         checkOut: newBooking.checkOut,
         status: newBooking.status,
@@ -267,16 +325,7 @@ export class AppService {
       };
     });
 
-    if (hotelIdToSync) {
-      try {
-        await this.hotelsSearchService.syncHotelById(hotelIdToSync);
-      } catch (err) {
-        this.logger.error(
-          `Failed to sync hotel ${hotelIdToSync} in Elasticsearch after booking: ${(err as Error)?.message}`,
-        );
-      }
-    }
-
+    await this.syncHotelIndex(hotelIdToSync, 'booking');
     return booking;
   }
 
@@ -304,41 +353,50 @@ export class AppService {
       }
 
       hotelIdToSync = booking.hotelId ?? undefined;
-      const restoreCount = booking.roomsCount ?? 1;
 
-      if (booking.roomId) {
-        const [room] = await tx
-          .select({ hotelId: hotelRooms.hotelId })
+      const toRestore: RequestedRoomQuantity[] =
+        booking.items?.length > 0
+          ? booking.items.map((item) => ({ roomId: item.roomId, quantity: item.quantity }))
+          : booking.roomId
+            ? [{ roomId: booking.roomId, quantity: booking.roomsCount ?? 1 }]
+            : [];
+
+      if (toRestore.length > 0) {
+        const roomIds = Array.from(new Set(toRestore.map((item) => item.roomId))).sort();
+        const lockedRooms = await tx
+          .select({ id: hotelRooms.id, hotelId: hotelRooms.hotelId })
           .from(hotelRooms)
-          .where(eq(hotelRooms.id, booking.roomId))
-          .limit(1);
+          .where(inArray(hotelRooms.id, roomIds))
+          .orderBy(asc(hotelRooms.id))
+          .for('update');
 
-        if (room && !hotelIdToSync) {
-          hotelIdToSync = room.hotelId;
+        if (!hotelIdToSync && lockedRooms.length > 0) {
+          hotelIdToSync = lockedRooms[0].hotelId;
         }
 
-        await tx
-          .update(hotelRooms)
-          .set({
-            availableRooms: sql`${hotelRooms.availableRooms} + ${restoreCount}`,
-          })
-          .where(eq(hotelRooms.id, booking.roomId));
+        for (const item of toRestore) {
+          await tx
+            .update(hotelRooms)
+            .set({ availableRooms: sql`${hotelRooms.availableRooms} + ${item.quantity}` })
+            .where(eq(hotelRooms.id, item.roomId));
+        }
       }
+
+      const totalRestoreCount =
+        toRestore.length > 0
+          ? toRestore.reduce((sum, item) => sum + item.quantity, 0)
+          : (booking.roomsCount ?? 1);
 
       if (hotelIdToSync) {
         await tx
           .update(hotels)
-          .set({
-            availableRooms: sql`${hotels.availableRooms} + ${restoreCount}`,
-          })
+          .set({ availableRooms: sql`${hotels.availableRooms} + ${totalRestoreCount}` })
           .where(eq(hotels.id, hotelIdToSync));
       }
 
       await tx
         .update(hotelBookings)
-        .set({
-          status: BookingStatus.CANCELLED,
-        })
+        .set({ status: BookingStatus.CANCELLED })
         .where(eq(hotelBookings.id, booking.id));
 
       return {
@@ -348,17 +406,60 @@ export class AppService {
       };
     });
 
-    if (hotelIdToSync) {
-      try {
-        await this.hotelsSearchService.syncHotelById(hotelIdToSync);
-      } catch (err) {
-        this.logger.error(
-          `Failed to sync hotel ${hotelIdToSync} in Elasticsearch after cancellation: ${(err as Error)?.message}`,
+    await this.syncHotelIndex(hotelIdToSync, 'cancellation');
+    return cancelResult;
+  }
+
+  private async resolveRequestedRooms(
+    tx: DrizzleTx,
+    dto: CreateBookingDto,
+  ): Promise<RequestedRoomQuantity[]> {
+    const aggregated = new Map<string, number>();
+    let hotelRoomsCache: { id: string; name: string }[] | undefined;
+
+    for (const roomDetail of dto.rooms) {
+      let resolvedRoomId =
+        roomDetail.roomId ??
+        (roomDetail.variantId && UUID_REGEX.test(roomDetail.variantId)
+          ? roomDetail.variantId
+          : undefined);
+
+      if (!resolvedRoomId && roomDetail.category?.trim()) {
+        hotelRoomsCache ??= await tx
+          .select({ id: hotelRooms.id, name: hotelRooms.name })
+          .from(hotelRooms)
+          .where(eq(hotelRooms.hotelId, dto.resourceId));
+
+        const normalizedCategory = roomDetail.category.trim().toLowerCase();
+        resolvedRoomId = hotelRoomsCache.find(
+          (candidate) => candidate.name.trim().toLowerCase() === normalizedCategory,
+        )?.id;
+      }
+
+      if (!resolvedRoomId) {
+        throw new BadRequestException(
+          'Each entry in rooms[] must reference a valid roomId, UUID variantId, or matching room category',
         );
       }
+
+      aggregated.set(
+        resolvedRoomId,
+        (aggregated.get(resolvedRoomId) ?? 0) + (roomDetail.quantity ?? 1),
+      );
     }
 
-    return cancelResult;
+    return Array.from(aggregated.entries(), ([roomId, quantity]) => ({ roomId, quantity }));
+  }
+
+  private async syncHotelIndex(hotelId: string | undefined, action: string): Promise<void> {
+    if (!hotelId) return;
+    try {
+      await this.hotelsSearchService.syncHotelById(hotelId);
+    } catch (err) {
+      this.logger.error(
+        `Failed to sync hotel ${hotelId} in Elasticsearch after ${action}: ${(err as Error)?.message}`,
+      );
+    }
   }
 
   private resolveNights(checkIn?: string, checkOut?: string): number | undefined {

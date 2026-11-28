@@ -150,4 +150,44 @@ export class SearchHotelsDto {
   @IsNumber()
   @Min(0)
   maxPricePerNight?: number;
+
+  @ApiPropertyOptional({
+    description: 'Number of adult guests',
+    example: 2,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  adultsCount?: number;
+
+  @ApiPropertyOptional({
+    description: 'Number of child guests',
+    example: 1,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  childrenCount?: number;
+
+  @ApiPropertyOptional({
+    description: 'Number of infant guests',
+    example: 0,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  infantsCount?: number;
+
+  @ApiPropertyOptional({
+    description: 'Total number of guests to accommodate across available rooms',
+    example: 3,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  guestsCount?: number;
 }

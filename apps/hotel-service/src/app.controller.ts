@@ -57,12 +57,12 @@ export class AppController {
 
   @Post('book')
   @ApiTags('Bookings')
-  @ApiOperation({ summary: 'Book a specific room type (forward Saga step)' })
+  @ApiOperation({ summary: 'Book one or multiple room types in a hotel (forward Saga step)' })
   @ApiOkResponse({
     type: BookingResponseDto,
     description: 'Booking successfully created (flat object)',
   })
-  @ApiBadRequestResponse({ description: 'DTO validation error (400)' })
+  @ApiBadRequestResponse({ description: 'DTO validation error or cross-hotel rooms (400)' })
   @ApiNotFoundResponse({ description: 'Room type not found (404)' })
   @ApiConflictResponse({ description: 'Not enough available rooms (409)' })
   async book(@Body() dto: CreateBookingDto): Promise<BookingResponseDto> {
