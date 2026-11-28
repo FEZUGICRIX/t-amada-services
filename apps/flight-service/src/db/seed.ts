@@ -2,8 +2,10 @@ import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
+import { Client } from '@elastic/elasticsearch';
 import * as schema from './schema';
 import { flights, type DbFlightStop } from './schema';
+import { syncCitiesIndex } from '../elasticsearch/cities-sync';
 
 async function seed() {
   const connectionString = process.env.DATABASE_URL;
@@ -433,6 +435,30 @@ async function seed() {
         },
       });
     console.log('✅ [flight-service] Seeding completed successfully!');
+
+    // Sync cities index with Elasticsearch if available
+    try {
+      const elasticUrl = process.env.ELASTICSEARCH_URL || 'http://localhost:9200';
+      const esClient = new Client({
+        node: elasticUrl,
+        maxRetries: 1,
+        requestTimeout: 2000,
+      });
+
+      console.log(`🔍 [flight-service] Checking Elasticsearch at ${elasticUrl}...`);
+      await syncCitiesIndex(esClient, db, {
+        log: (msg) => console.log(`[flight-service-es] ${msg}`),
+        warn: (msg) => console.warn(`[flight-service-es] ${msg}`),
+        error: (msg) => console.error(`[flight-service-es] ${msg}`),
+      });
+      await esClient.close();
+      console.log('✅ [flight-service] Elasticsearch cities index synced successfully!');
+    } catch (err) {
+      console.warn(
+        '⚠️ [flight-service] Elasticsearch sync skipped or failed during seed (Elasticsearch may be offline):',
+        (err as Error)?.message,
+      );
+    }
   } finally {
     await pool.end();
   }

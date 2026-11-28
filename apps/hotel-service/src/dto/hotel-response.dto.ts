@@ -14,7 +14,8 @@ export class HotelResponseDto {
   name: string;
 
   @ApiPropertyOptional({
-    example: 'Премиальный курортный отель на первой береговой линии с собственным пляжем, бассейнами и спа-комплексом.',
+    example:
+      'Премиальный курортный отель на первой береговой линии с собственным пляжем, бассейнами и спа-комплексом.',
     nullable: true,
     description: 'Hotel detailed description',
   })

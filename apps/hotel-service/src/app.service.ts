@@ -3,9 +3,10 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, sql, SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, or, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { hotelBookings, hotelRooms, hotels } from './db/schema';
@@ -17,10 +18,16 @@ import { GetHotelRoomsDto } from './dto/get-hotel-rooms.dto';
 import { HotelResponseDto } from './dto/hotel-response.dto';
 import { HotelRoomResponseDto } from './dto/hotel-room-response.dto';
 import { SearchHotelsDto } from './dto/search-hotels.dto';
+import { HotelsSearchService } from './elasticsearch/hotels-search.service';
 
 @Injectable()
 export class AppService {
-  constructor(@Inject(DRIZZLE) private readonly db: DrizzleDB) {}
+  private readonly logger = new Logger(AppService.name);
+
+  constructor(
+    @Inject(DRIZZLE) private readonly db: DrizzleDB,
+    private readonly hotelsSearchService: HotelsSearchService,
+  ) {}
 
   getHealth(): HealthResponseDto {
     return {
@@ -33,6 +40,26 @@ export class AppService {
   async searchHotels(query: SearchHotelsDto): Promise<HotelResponseDto[]> {
     const nightsCount = this.resolveNights(query.checkIn, query.checkOut);
 
+    let hotelsList: HotelResponseDto[];
+
+    try {
+      hotelsList = await this.hotelsSearchService.searchHotels(query);
+    } catch (error) {
+      this.logger.warn(
+        `Elasticsearch hotel search failed: ${(error as Error)?.message}. Falling back to PostgreSQL query.`,
+      );
+      hotelsList = await this.searchHotelsFromDb(query);
+    }
+
+    if (nightsCount === undefined) return hotelsList;
+
+    return hotelsList.map((hotel) => ({
+      ...hotel,
+      totalPrice: (Number(hotel.pricePerNight) * nightsCount).toFixed(2),
+    }));
+  }
+
+  private async searchHotelsFromDb(query: SearchHotelsDto): Promise<HotelResponseDto[]> {
     const conditions: SQL[] = [gt(hotels.availableRooms, 0)];
 
     if (query.minRooms !== undefined) {
@@ -52,7 +79,53 @@ export class AppService {
     }
 
     if (query.hasBreakfast !== undefined) {
-      conditions.push(eq(hotels.hasBreakfast, query.hasBreakfast));
+      if (query.hasBreakfast) {
+        conditions.push(
+          or(
+            eq(hotels.hasBreakfast, true),
+            sql`exists (
+              select 1 from hotel_rooms
+              where hotel_rooms.hotel_id = ${hotels.id}
+                and hotel_rooms.available_rooms > 0
+                and hotel_rooms.has_breakfast = true
+            )`,
+          )!,
+        );
+      } else {
+        conditions.push(
+          and(
+            eq(hotels.hasBreakfast, false),
+            sql`not exists (
+              select 1 from hotel_rooms
+              where hotel_rooms.hotel_id = ${hotels.id}
+                and hotel_rooms.available_rooms > 0
+                and hotel_rooms.has_breakfast = true
+            )`,
+          )!,
+        );
+      }
+    }
+
+    if (query.hasFreeCancellation !== undefined) {
+      if (query.hasFreeCancellation) {
+        conditions.push(
+          sql`exists (
+            select 1 from hotel_rooms
+            where hotel_rooms.hotel_id = ${hotels.id}
+              and hotel_rooms.available_rooms > 0
+              and hotel_rooms.has_free_cancellation = true
+          )`,
+        );
+      } else {
+        conditions.push(
+          sql`not exists (
+            select 1 from hotel_rooms
+            where hotel_rooms.hotel_id = ${hotels.id}
+              and hotel_rooms.available_rooms > 0
+              and hotel_rooms.has_free_cancellation = true
+          )`,
+        );
+      }
     }
 
     const minPrice = query.minPrice;
@@ -89,14 +162,7 @@ export class AppService {
       selectQuery = selectQuery.orderBy(desc(hotels.pricePerNight)) as typeof selectQuery;
     }
 
-    const results = await selectQuery;
-
-    if (nightsCount === undefined) return results;
-
-    return results.map((hotel) => ({
-      ...hotel,
-      totalPrice: (Number(hotel.pricePerNight) * nightsCount).toFixed(2),
-    }));
+    return selectQuery;
   }
 
   async getHotelRooms(hotelId: string, query?: GetHotelRoomsDto): Promise<HotelRoomResponseDto[]> {
@@ -142,7 +208,9 @@ export class AppService {
 
     this.resolveNights(dto.checkIn, dto.checkOut);
 
-    return this.db.transaction(async (tx) => {
+    let hotelIdToSync: string | undefined;
+
+    const booking = await this.db.transaction(async (tx) => {
       const [room] = await tx
         .select()
         .from(hotelRooms)
@@ -158,6 +226,8 @@ export class AppService {
         throw new ConflictException('Not enough available rooms');
       }
 
+      hotelIdToSync = room.hotelId;
+
       await tx
         .update(hotelRooms)
         .set({
@@ -165,7 +235,14 @@ export class AppService {
         })
         .where(eq(hotelRooms.id, dto.resourceId));
 
-      const [booking] = await tx
+      await tx
+        .update(hotels)
+        .set({
+          availableRooms: sql`greatest(0, ${hotels.availableRooms} - ${roomsCount})`,
+        })
+        .where(eq(hotels.id, room.hotelId));
+
+      const [newBooking] = await tx
         .insert(hotelBookings)
         .values({
           hotelId: room.hotelId,
@@ -179,24 +256,39 @@ export class AppService {
         .returning();
 
       return {
-        id: booking.id,
-        bookingReference: booking.bookingReference,
-        roomId: booking.roomId!,
-        roomsCount: booking.roomsCount,
-        checkIn: booking.checkIn,
-        checkOut: booking.checkOut,
-        status: booking.status,
-        createdAt: booking.createdAt,
+        id: newBooking.id,
+        bookingReference: newBooking.bookingReference,
+        roomId: newBooking.roomId!,
+        roomsCount: newBooking.roomsCount,
+        checkIn: newBooking.checkIn,
+        checkOut: newBooking.checkOut,
+        status: newBooking.status,
+        createdAt: newBooking.createdAt,
       };
     });
+
+    if (hotelIdToSync) {
+      try {
+        await this.hotelsSearchService.syncHotelById(hotelIdToSync);
+      } catch (err) {
+        this.logger.error(
+          `Failed to sync hotel ${hotelIdToSync} in Elasticsearch after booking: ${(err as Error)?.message}`,
+        );
+      }
+    }
+
+    return booking;
   }
 
   async cancelHotel(dto: CancelBookingDto): Promise<CancelBookingResponseDto> {
-    return this.db.transaction(async (tx) => {
+    let hotelIdToSync: string | undefined;
+
+    const cancelResult = await this.db.transaction(async (tx) => {
       const [booking] = await tx
         .select()
         .from(hotelBookings)
         .where(eq(hotelBookings.id, dto.bookingId))
+        .for('update')
         .limit(1);
 
       if (!booking) {
@@ -211,22 +303,35 @@ export class AppService {
         };
       }
 
+      hotelIdToSync = booking.hotelId ?? undefined;
       const restoreCount = booking.roomsCount ?? 1;
 
       if (booking.roomId) {
+        const [room] = await tx
+          .select({ hotelId: hotelRooms.hotelId })
+          .from(hotelRooms)
+          .where(eq(hotelRooms.id, booking.roomId))
+          .limit(1);
+
+        if (room && !hotelIdToSync) {
+          hotelIdToSync = room.hotelId;
+        }
+
         await tx
           .update(hotelRooms)
           .set({
             availableRooms: sql`${hotelRooms.availableRooms} + ${restoreCount}`,
           })
           .where(eq(hotelRooms.id, booking.roomId));
-      } else if (booking.hotelId) {
+      }
+
+      if (hotelIdToSync) {
         await tx
           .update(hotels)
           .set({
             availableRooms: sql`${hotels.availableRooms} + ${restoreCount}`,
           })
-          .where(eq(hotels.id, booking.hotelId));
+          .where(eq(hotels.id, hotelIdToSync));
       }
 
       await tx
@@ -242,6 +347,18 @@ export class AppService {
         updatedAt: new Date().toISOString(),
       };
     });
+
+    if (hotelIdToSync) {
+      try {
+        await this.hotelsSearchService.syncHotelById(hotelIdToSync);
+      } catch (err) {
+        this.logger.error(
+          `Failed to sync hotel ${hotelIdToSync} in Elasticsearch after cancellation: ${(err as Error)?.message}`,
+        );
+      }
+    }
+
+    return cancelResult;
   }
 
   private resolveNights(checkIn?: string, checkOut?: string): number | undefined {

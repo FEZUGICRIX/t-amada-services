@@ -6,6 +6,7 @@ export const envSchema = z.object({
   SERVICE_NAME: z.string().default('hotel-service'),
   API_PREFIX: z.string().default('api/v1/hotel'),
   DATABASE_URL: z.string().url(),
+  ELASTICSEARCH_URL: z.string().url().default('http://localhost:9200'),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

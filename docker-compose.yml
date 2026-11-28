@@ -20,6 +20,27 @@ services:
     networks:
       - travel-network
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: t_amada_elasticsearch
+    restart: unless-stopped
+    ports:
+      - '9200:9200'
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: 'false'
+      xpack.security.http.ssl.enabled: 'false'
+      ES_JAVA_OPTS: '-Xms512m -Xmx512m'
+    volumes:
+      - esdata:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ['CMD-SHELL', 'curl -s -f http://localhost:9200/_cluster/health || exit 1']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - travel-network
+
   flight-service:
     build:
       context: .
@@ -34,8 +55,11 @@ services:
       SERVICE_NAME: flight-service
       API_PREFIX: api/v1/flight
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/flight_db
+      ELASTICSEARCH_URL: http://elasticsearch:9200
     depends_on:
       postgres:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     networks:
       - travel-network
@@ -54,8 +78,11 @@ services:
       SERVICE_NAME: hotel-service
       API_PREFIX: api/v1/hotel
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/hotel_db
+      ELASTICSEARCH_URL: http://elasticsearch:9200
     depends_on:
       postgres:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     networks:
       - travel-network
@@ -103,6 +130,8 @@ services:
 volumes:
   postgres_data:
     name: t-travel-postgres-data
+  esdata:
+    name: t-travel-esdata
 
 networks:
   travel-network:
