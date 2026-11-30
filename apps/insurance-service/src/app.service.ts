@@ -1,5 +1,5 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gte, ilike, lte, SQL } from 'drizzle-orm';
+import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import { and, asc, desc, eq, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { insuranceBookings, insurancePolicies } from './db/schema';
@@ -9,6 +9,9 @@ import { CancelBookingDto } from './dto/cancel-booking.dto';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { InsuranceResponseDto } from './dto/insurance-response.dto';
 import { SearchInsurancesDto } from './dto/search-insurances.dto';
+
+const MS_PER_DAY = 86_400_000;
+const CHILD_PRICE_COEFFICIENT = 0.7;
 
 @Injectable()
 export class AppService {
@@ -23,22 +26,14 @@ export class AppService {
   }
 
   async searchInsurances(query: SearchInsurancesDto): Promise<InsuranceResponseDto[]> {
+    const daysCount = this.resolveDaysCount(query);
+    const adultsCount = query.adultsCount ?? 1;
+    const childrenCount = query.childrenCount ?? 0;
+
     const conditions: SQL[] = [];
 
     if (query.planType) {
       conditions.push(eq(insurancePolicies.planType, query.planType));
-    }
-
-    if (query.title) {
-      conditions.push(ilike(insurancePolicies.title, `%${query.title.trim()}%`));
-    }
-
-    if (query.minPrice !== undefined) {
-      conditions.push(gte(insurancePolicies.price, query.minPrice.toString()));
-    }
-
-    if (query.maxPrice !== undefined) {
-      conditions.push(lte(insurancePolicies.price, query.maxPrice.toString()));
     }
 
     let selectQuery = this.db
@@ -65,28 +60,51 @@ export class AppService {
 
     const policies = await selectQuery;
 
-    const passengersCount = query.passengersCount;
-
     return policies.map((policy) => {
       const basePrice = policy.price;
-      const numericPrice = parseFloat(basePrice);
-
-      if (passengersCount !== undefined && passengersCount > 0) {
-        const total = (numericPrice * passengersCount).toFixed(2);
-        return {
-          ...policy,
-          basePrice,
-          totalPrice: total,
-          passengersCount,
-        };
-      }
+      const dailyRate = Number(basePrice);
+      const totalPrice = this.calculateTotalPrice(dailyRate, daysCount, adultsCount, childrenCount);
 
       return {
         ...policy,
         basePrice,
-        totalPrice: basePrice,
+        totalPrice,
       };
     });
+  }
+
+  private resolveDaysCount(query: SearchInsurancesDto): number {
+    if (query.startDate && query.endDate) {
+      const startMs = Date.parse(`${query.startDate}T00:00:00.000Z`);
+      const endMs = Date.parse(`${query.endDate}T00:00:00.000Z`);
+
+      if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+        throw new BadRequestException('Invalid startDate or endDate');
+      }
+
+      if (endMs < startMs) {
+        throw new BadRequestException('endDate must be greater than or equal to startDate');
+      }
+
+      return Math.floor((endMs - startMs) / MS_PER_DAY) + 1;
+    }
+
+    if (query.startDate || query.endDate) {
+      throw new BadRequestException('Both startDate and endDate must be provided together');
+    }
+
+    return query.daysCount ?? 1;
+  }
+
+  private calculateTotalPrice(
+    dailyRate: number,
+    daysCount: number,
+    adultsCount: number,
+    childrenCount: number,
+  ): string {
+    const passengerFactor = adultsCount + CHILD_PRICE_COEFFICIENT * childrenCount;
+    const totalCents = Math.round(dailyRate * 100 * daysCount * passengerFactor);
+    return (totalCents / 100).toFixed(2);
   }
 
   async bookInsurance(dto: CreateBookingDto): Promise<BookingResponseDto> {

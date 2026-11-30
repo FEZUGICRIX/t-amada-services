@@ -3,6 +3,7 @@ import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema';
 import { insurancePolicies } from './schema';
+import { InsurancePlanType } from '../enums/insurance-plan-type.enum';
 
 async function seed() {
   const connectionString = process.env.DATABASE_URL;
@@ -18,7 +19,7 @@ async function seed() {
   const initialPolicies = [
     {
       title: 'Базовый медицинский полис',
-      planType: 'BASIC' as const,
+      planType: InsurancePlanType.BASIC,
       coverageAmount: '2000000.00',
       coveredRisks: [
         'Экстренная медицинская помощь',
@@ -27,11 +28,11 @@ async function seed() {
         'Медицинская транспортировка',
       ],
       exclusions: 'Хронические заболевания, солнечные ожоги, алкогольное опьянение',
-      price: '1200.00',
+      price: '75.00',
     },
     {
       title: 'Стандартная защита туриста и багажа',
-      planType: 'BASIC' as const,
+      planType: InsurancePlanType.BASIC,
       coverageAmount: '3500000.00',
       coveredRisks: [
         'Экстренная медицинская помощь',
@@ -41,11 +42,11 @@ async function seed() {
         'Медицинская эвакуация',
       ],
       exclusions: 'Хронические заболевания, экстремальные виды спорта без дополнительной опции',
-      price: '2500.00',
+      price: '75.00',
     },
     {
       title: 'Премиум Все Включено (Extended Shield)',
-      planType: 'EXTENDED' as const,
+      planType: InsurancePlanType.EXTENDED,
       coverageAmount: '6000000.00',
       coveredRisks: [
         'Экстренная медицинская помощь в клиниках высшей категории',
@@ -57,11 +58,11 @@ async function seed() {
         'Досрочное возвращение близких родственников',
       ],
       exclusions: 'Умышленные противоправные действия, военные действия',
-      price: '5500.00',
+      price: '90.00',
     },
     {
       title: 'Экстрим & Активный спорт (Extended)',
-      planType: 'EXTENDED' as const,
+      planType: InsurancePlanType.EXTENDED,
       coverageAmount: '5000000.00',
       coveredRisks: [
         'Экстренная медицинская помощь при спортивных травмах',
@@ -70,7 +71,7 @@ async function seed() {
         'Эвакуация и репатриация',
       ],
       exclusions: 'Профессиональные соревнования без персональной спортивной лицензии',
-      price: '4000.00',
+      price: '90.00',
     },
   ];
 

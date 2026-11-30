@@ -10,6 +10,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import type { BookingStatus } from '@t-amada/common';
+import { InsurancePlanType } from '../enums/insurance-plan-type.enum';
 
 export const insuranceBookingStatusEnum = pgEnum('insurance_booking_status', [
   'PENDING',
@@ -20,12 +21,18 @@ export const insuranceBookingStatusEnum = pgEnum('insurance_booking_status', [
   'CANCELLED',
 ]);
 
-export const insurancePlanTypeEnum = pgEnum('insurance_plan_type', ['BASIC', 'EXTENDED']);
+export const insurancePlanTypeEnum = pgEnum('insurance_plan_type', [
+  InsurancePlanType.BASIC,
+  InsurancePlanType.EXTENDED,
+]);
 
 export const insurancePolicies = pgTable('insurance_policies', {
   id: uuid('id').defaultRandom().primaryKey(),
   title: varchar('title', { length: 255 }).notNull().unique(),
-  planType: insurancePlanTypeEnum('plan_type').notNull().default('BASIC'),
+  planType: insurancePlanTypeEnum('plan_type')
+    .$type<InsurancePlanType>()
+    .notNull()
+    .default(InsurancePlanType.BASIC),
   coverageAmount: numeric('coverage_amount', { precision: 12, scale: 2 }).notNull(),
   coveredRisks: jsonb('covered_risks').notNull().$type<string[]>(),
   exclusions: text('exclusions'),

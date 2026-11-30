@@ -32,6 +32,7 @@ export class AppController {
   @ApiTags('Insurances')
   @ApiOperation({ summary: 'Search insurance policies' })
   @ApiOkResponse({ type: [InsuranceResponseDto] })
+  @ApiBadRequestResponse({ description: 'Invalid query parameters or date range (400)' })
   async searchInsurances(@Query() query: SearchInsurancesDto): Promise<InsuranceResponseDto[]> {
     return this.appService.searchInsurances(query);
   }
