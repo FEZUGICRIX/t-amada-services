@@ -5,7 +5,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, asc, desc, eq, gt, gte, ilike, lte, sql, SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, lte, ne, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { transferBookings, vehicles } from './db/schema';
@@ -86,18 +86,25 @@ export class AppService {
 
   async bookTransfer(dto: CreateBookingDto): Promise<BookingResponseDto> {
     return this.db.transaction(async (tx) => {
-      const [vehicle] = await tx
-        .select()
-        .from(vehicles)
-        .where(eq(vehicles.id, dto.resourceId))
-        .for('update')
-        .limit(1);
+      const [updatedVehicle] = await tx
+        .update(vehicles)
+        .set({
+          capacity: sql`${vehicles.capacity} - 1`,
+        })
+        .where(and(eq(vehicles.id, dto.resourceId), gte(vehicles.capacity, 1)))
+        .returning();
 
-      if (!vehicle) {
-        throw new NotFoundException('Vehicle not found');
-      }
+      if (!updatedVehicle) {
+        const [existingVehicle] = await tx
+          .select({ id: vehicles.id })
+          .from(vehicles)
+          .where(eq(vehicles.id, dto.resourceId))
+          .limit(1);
 
-      if (vehicle.capacity <= 0) {
+        if (!existingVehicle) {
+          throw new NotFoundException('Vehicle not found');
+        }
+
         throw new ConflictException('No available transfer capacity');
       }
 
@@ -109,7 +116,7 @@ export class AppService {
       const outboundTime = new Date(dto.outboundTime);
       let returnTime: Date | null = null;
 
-      if (vehicle.transferRouteType === 'ROUND_TRIP') {
+      if (updatedVehicle.transferRouteType === 'ROUND_TRIP') {
         if (!dto.returnTime) {
           throw new BadRequestException('returnTime is required for ROUND_TRIP transfers');
         }
@@ -118,13 +125,6 @@ export class AppService {
           throw new BadRequestException('returnTime must be after outboundTime');
         }
       }
-
-      await tx
-        .update(vehicles)
-        .set({
-          capacity: sql`${vehicles.capacity} - 1`,
-        })
-        .where(eq(vehicles.id, dto.resourceId));
 
       const [booking] = await tx
         .insert(transferBookings)
@@ -141,7 +141,7 @@ export class AppService {
       return {
         id: booking.id,
         bookingReference: booking.bookingReference,
-        city: vehicle.city,
+        city: updatedVehicle.city,
         destinationAddress: booking.destinationAddress,
         outboundTime: booking.outboundTime,
         returnTime: booking.returnTime,
@@ -153,20 +153,33 @@ export class AppService {
 
   async cancelTransfer(dto: CancelBookingDto): Promise<CancelBookingResponseDto> {
     return this.db.transaction(async (tx) => {
-      const [booking] = await tx
-        .select()
-        .from(transferBookings)
-        .where(eq(transferBookings.id, dto.bookingId))
-        .limit(1);
+      const [cancelledBooking] = await tx
+        .update(transferBookings)
+        .set({
+          status: BookingStatus.CANCELLED,
+        })
+        .where(
+          and(
+            eq(transferBookings.id, dto.bookingId),
+            ne(transferBookings.status, BookingStatus.CANCELLED),
+          ),
+        )
+        .returning();
 
-      if (!booking) {
-        throw new NotFoundException('Booking not found');
-      }
+      if (!cancelledBooking) {
+        const [existingBooking] = await tx
+          .select({ id: transferBookings.id, status: transferBookings.status })
+          .from(transferBookings)
+          .where(eq(transferBookings.id, dto.bookingId))
+          .limit(1);
 
-      if (booking.status === BookingStatus.CANCELLED) {
+        if (!existingBooking) {
+          throw new NotFoundException('Booking not found');
+        }
+
         return {
-          id: booking.id,
-          status: booking.status,
+          id: existingBooking.id,
+          status: existingBooking.status,
           updatedAt: new Date().toISOString(),
         };
       }
@@ -176,18 +189,11 @@ export class AppService {
         .set({
           capacity: sql`${vehicles.capacity} + 1`,
         })
-        .where(eq(vehicles.id, booking.vehicleId));
-
-      await tx
-        .update(transferBookings)
-        .set({
-          status: BookingStatus.CANCELLED,
-        })
-        .where(eq(transferBookings.id, booking.id));
+        .where(eq(vehicles.id, cancelledBooking.vehicleId));
 
       return {
-        id: booking.id,
-        status: BookingStatus.CANCELLED,
+        id: cancelledBooking.id,
+        status: cancelledBooking.status,
         updatedAt: new Date().toISOString(),
       };
     });

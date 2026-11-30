@@ -1,5 +1,5 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, or, sql, SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { flightBookings, flights } from './db/schema';
@@ -233,27 +233,27 @@ export class AppService {
     const seatsToDeduct = adultsCount + childrenCount;
 
     return this.db.transaction(async (tx) => {
-      const [flight] = await tx
-        .select()
-        .from(flights)
-        .where(eq(flights.id, dto.resourceId))
-        .for('update')
-        .limit(1);
-
-      if (!flight) {
-        throw new NotFoundException('Flight not found');
-      }
-
-      if (flight.availableSeats < seatsToDeduct) {
-        throw new ConflictException('Not enough available seats');
-      }
-
-      await tx
+      const [updatedFlight] = await tx
         .update(flights)
         .set({
           availableSeats: sql`${flights.availableSeats} - ${seatsToDeduct}`,
         })
-        .where(eq(flights.id, dto.resourceId));
+        .where(and(eq(flights.id, dto.resourceId), gte(flights.availableSeats, seatsToDeduct)))
+        .returning();
+
+      if (!updatedFlight) {
+        const [existingFlight] = await tx
+          .select({ id: flights.id })
+          .from(flights)
+          .where(eq(flights.id, dto.resourceId))
+          .limit(1);
+
+        if (!existingFlight) {
+          throw new NotFoundException('Flight not found');
+        }
+
+        throw new ConflictException('Not enough available seats');
+      }
 
       const [booking] = await tx
         .insert(flightBookings)
@@ -261,7 +261,7 @@ export class AppService {
           flightId: dto.resourceId,
           bookingReference: dto.bookingReference,
           passengersCount: seatsToDeduct,
-          flightClass: dto.flightClass ?? flight.flightClass,
+          flightClass: dto.flightClass ?? updatedFlight.flightClass,
           status: BookingStatus.CONFIRMED,
         })
         .returning();
@@ -282,44 +282,49 @@ export class AppService {
 
   async cancelFlight(dto: CancelBookingDto): Promise<CancelBookingResponseDto> {
     return this.db.transaction(async (tx) => {
-      const [booking] = await tx
-        .select()
-        .from(flightBookings)
-        .where(eq(flightBookings.id, dto.bookingId))
-        .for('update')
-        .limit(1);
+      const [cancelledBooking] = await tx
+        .update(flightBookings)
+        .set({
+          status: BookingStatus.CANCELLED,
+        })
+        .where(
+          and(
+            eq(flightBookings.id, dto.bookingId),
+            ne(flightBookings.status, BookingStatus.CANCELLED),
+          ),
+        )
+        .returning();
 
-      if (!booking) {
-        throw new NotFoundException('Booking not found');
-      }
+      if (!cancelledBooking) {
+        const [existingBooking] = await tx
+          .select({ id: flightBookings.id, status: flightBookings.status })
+          .from(flightBookings)
+          .where(eq(flightBookings.id, dto.bookingId))
+          .limit(1);
 
-      if (booking.status === BookingStatus.CANCELLED) {
+        if (!existingBooking) {
+          throw new NotFoundException('Booking not found');
+        }
+
         return {
-          id: booking.id,
-          status: booking.status,
+          id: existingBooking.id,
+          status: existingBooking.status,
           updatedAt: new Date().toISOString(),
         };
       }
 
-      const seatsToRestore = booking.passengersCount ?? 1;
+      const seatsToRestore = cancelledBooking.passengersCount ?? 1;
 
       await tx
         .update(flights)
         .set({
           availableSeats: sql`${flights.availableSeats} + ${seatsToRestore}`,
         })
-        .where(eq(flights.id, booking.flightId));
-
-      await tx
-        .update(flightBookings)
-        .set({
-          status: BookingStatus.CANCELLED,
-        })
-        .where(eq(flightBookings.id, booking.id));
+        .where(eq(flights.id, cancelledBooking.flightId));
 
       return {
-        id: booking.id,
-        status: BookingStatus.CANCELLED,
+        id: cancelledBooking.id,
+        status: cancelledBooking.status,
         updatedAt: new Date().toISOString(),
       };
     });
