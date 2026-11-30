@@ -4,6 +4,15 @@ import { IsIn, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validato
 
 export class SearchTransfersDto {
   @ApiPropertyOptional({
+    description:
+      'City where the transfer is requested (matches any destination in this city, e.g. Сочи)',
+    example: 'Сочи',
+  })
+  @IsOptional()
+  @IsString()
+  city?: string;
+
+  @ApiPropertyOptional({
     description: 'Pickup location (e.g. Аэропорт Адлер or SVO)',
     example: 'Аэропорт Адлер',
   })

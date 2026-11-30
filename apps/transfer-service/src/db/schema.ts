@@ -1,4 +1,13 @@
-import { pgTable, uuid, varchar, integer, numeric, timestamp, pgEnum } from 'drizzle-orm/pg-core';
+import {
+  pgTable,
+  uuid,
+  varchar,
+  integer,
+  numeric,
+  timestamp,
+  pgEnum,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import type { BookingStatus } from '@t-amada/common';
 
@@ -15,17 +24,28 @@ export const vehicleClassEnum = pgEnum('vehicle_class', ['STANDARD', 'MINIVAN'])
 
 export const transferRouteTypeEnum = pgEnum('transfer_route_type', ['ONE_WAY', 'ROUND_TRIP']);
 
-export const vehicles = pgTable('vehicles', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  model: varchar('model', { length: 255 }).notNull().unique(),
-  vehicleClass: vehicleClassEnum('vehicle_class').notNull().default('STANDARD'),
-  vehicleTypeName: varchar('vehicle_type_name', { length: 50 }).notNull(),
-  capacity: integer('capacity').notNull(),
-  maxPassengers: integer('max_passengers').notNull(),
-  baggageCapacityInfo: varchar('baggage_capacity_info', { length: 255 }),
-  transferRouteType: transferRouteTypeEnum('transfer_route_type').notNull().default('ONE_WAY'),
-  price: numeric('price', { precision: 10, scale: 2 }).notNull(),
-});
+export const vehicles = pgTable(
+  'vehicles',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    model: varchar('model', { length: 255 }).notNull(),
+    city: varchar('city', { length: 100 }).notNull().default('Сочи'),
+    vehicleClass: vehicleClassEnum('vehicle_class').notNull().default('STANDARD'),
+    vehicleTypeName: varchar('vehicle_type_name', { length: 50 }).notNull(),
+    capacity: integer('capacity').notNull(),
+    maxPassengers: integer('max_passengers').notNull(),
+    baggageCapacityInfo: varchar('baggage_capacity_info', { length: 255 }),
+    transferRouteType: transferRouteTypeEnum('transfer_route_type').notNull().default('ONE_WAY'),
+    price: numeric('price', { precision: 10, scale: 2 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex('vehicles_model_city_route_uidx').on(
+      table.model,
+      table.city,
+      table.transferRouteType,
+    ),
+  ],
+);
 
 export const transferBookings = pgTable('transfer_bookings', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -33,6 +53,9 @@ export const transferBookings = pgTable('transfer_bookings', {
   vehicleId: uuid('vehicle_id')
     .notNull()
     .references(() => vehicles.id, { onDelete: 'cascade' }),
+  destinationAddress: varchar('destination_address', { length: 255 }).notNull(),
+  outboundTime: timestamp('outbound_time', { withTimezone: true }).notNull(),
+  returnTime: timestamp('return_time', { withTimezone: true }),
   status: transferBookingStatusEnum('status')
     .$type<BookingStatus>()
     .default('PENDING' as BookingStatus)
