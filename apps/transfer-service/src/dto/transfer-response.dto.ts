@@ -14,6 +14,12 @@ export class TransferResponseDto {
   model: string;
 
   @ApiProperty({
+    example: 'Сочи',
+    description: 'City where the transfer operates (covers any address within this city)',
+  })
+  city: string;
+
+  @ApiProperty({
     example: 'MINIVAN',
     enum: ['STANDARD', 'MINIVAN'],
     description: 'Vehicle class category',

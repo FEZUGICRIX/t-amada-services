@@ -1,4 +1,10 @@
-import { ConflictException, Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, lte, sql, SQL } from 'drizzle-orm';
 import { BookingStatus, HealthResponseDto } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
@@ -24,6 +30,10 @@ export class AppService {
 
   async searchTransfers(query: SearchTransfersDto): Promise<TransferResponseDto[]> {
     const conditions: SQL[] = [gt(vehicles.capacity, 0)];
+
+    if (query.city) {
+      conditions.push(ilike(vehicles.city, `%${query.city.trim()}%`));
+    }
 
     if (query.passengersCount !== undefined) {
       conditions.push(gte(vehicles.maxPassengers, query.passengersCount));
@@ -53,6 +63,7 @@ export class AppService {
       .select({
         id: vehicles.id,
         model: vehicles.model,
+        city: vehicles.city,
         vehicleClass: vehicles.vehicleClass,
         vehicleTypeName: vehicles.vehicleTypeName,
         capacity: vehicles.capacity,
@@ -90,6 +101,24 @@ export class AppService {
         throw new ConflictException('No available transfer capacity');
       }
 
+      const destinationAddress = dto.destinationAddress.trim();
+      if (!destinationAddress) {
+        throw new BadRequestException('destinationAddress cannot be empty');
+      }
+
+      const outboundTime = new Date(dto.outboundTime);
+      let returnTime: Date | null = null;
+
+      if (vehicle.transferRouteType === 'ROUND_TRIP') {
+        if (!dto.returnTime) {
+          throw new BadRequestException('returnTime is required for ROUND_TRIP transfers');
+        }
+        returnTime = new Date(dto.returnTime);
+        if (returnTime <= outboundTime) {
+          throw new BadRequestException('returnTime must be after outboundTime');
+        }
+      }
+
       await tx
         .update(vehicles)
         .set({
@@ -102,6 +131,9 @@ export class AppService {
         .values({
           vehicleId: dto.resourceId,
           bookingReference: dto.bookingReference,
+          destinationAddress,
+          outboundTime,
+          returnTime,
           status: BookingStatus.CONFIRMED,
         })
         .returning();
@@ -109,6 +141,10 @@ export class AppService {
       return {
         id: booking.id,
         bookingReference: booking.bookingReference,
+        city: vehicle.city,
+        destinationAddress: booking.destinationAddress,
+        outboundTime: booking.outboundTime,
+        returnTime: booking.returnTime,
         status: booking.status,
         createdAt: booking.createdAt,
       };
