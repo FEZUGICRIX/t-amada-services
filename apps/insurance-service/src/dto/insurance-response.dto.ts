@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { InsurancePlanType } from '../enums/insurance-plan-type.enum';
 
 export class InsuranceResponseDto {
   @ApiProperty({
@@ -14,11 +15,11 @@ export class InsuranceResponseDto {
   title: string;
 
   @ApiProperty({
-    example: 'BASIC',
-    enum: ['BASIC', 'EXTENDED'],
+    example: InsurancePlanType.BASIC,
+    enum: InsurancePlanType,
     description: 'Insurance tier plan type',
   })
-  planType: string;
+  planType: InsurancePlanType;
 
   @ApiProperty({
     example: '2000000.00',
@@ -40,26 +41,21 @@ export class InsuranceResponseDto {
   exclusions?: string | null;
 
   @ApiProperty({
-    example: '2500.00',
-    description: 'Insurance policy base price in currency units',
+    example: '75.00',
+    description: 'Daily insurance rate per adult passenger in currency units',
   })
   price: string;
 
   @ApiPropertyOptional({
-    example: '2500.00',
-    description: 'Base price per insured person',
+    example: '75.00',
+    description: 'Base daily rate per adult passenger',
   })
   basePrice?: string;
 
-  @ApiPropertyOptional({
-    example: '5000.00',
-    description: 'Calculated total price (basePrice * passengersCount)',
+  @ApiProperty({
+    example: '900.00',
+    description:
+      'Calculated total price: dailyRate * daysCount * (adultsCount + 0.7 * childrenCount)',
   })
-  totalPrice?: string;
-
-  @ApiPropertyOptional({
-    example: 2,
-    description: 'Number of passengers used for total price calculation',
-  })
-  passengersCount?: number;
+  totalPrice: string;
 }
