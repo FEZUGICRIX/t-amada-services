@@ -22,6 +22,10 @@ export const hotelBookingStatusEnum = pgEnum('hotel_booking_status', [
   'CANCELLED',
 ]);
 
+export const hotelRoomCategoryEnum = pgEnum('hotel_room_category', ['STANDARD', 'SUITE']);
+
+export type HotelRoomCategory = 'STANDARD' | 'SUITE';
+
 export const hotels = pgTable('hotels', {
   id: uuid('id').defaultRandom().primaryKey(),
   name: varchar('name', { length: 255 }).notNull().unique(),
@@ -43,6 +47,7 @@ export const hotelRooms = pgTable('hotel_rooms', {
     .notNull()
     .references(() => hotels.id, { onDelete: 'cascade' }),
   name: varchar('name', { length: 255 }).notNull(),
+  category: hotelRoomCategoryEnum('category').default('STANDARD').notNull(),
   capacityAdults: integer('capacity_adults').notNull().default(2),
   capacityChildren: integer('capacity_children').notNull().default(1),
   hasBreakfast: boolean('has_breakfast').notNull().default(false),

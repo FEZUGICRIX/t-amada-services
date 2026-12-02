@@ -73,25 +73,14 @@ export class HotelsSearchService implements OnModuleInit, OnModuleDestroy {
     });
 
     const guestRequirements = resolveGuestRequirements(query);
-    if (guestRequirements) {
-      if (guestRequirements.requiredGuests > 0) {
-        filter.push({
-          range: {
-            maxGuestCapacity: {
-              gte: guestRequirements.requiredGuests,
-            },
+    if (guestRequirements && guestRequirements.requiredGuests > 0) {
+      filter.push({
+        range: {
+          maxGuestCapacity: {
+            gte: guestRequirements.requiredGuests,
           },
-        });
-      }
-      if (guestRequirements.requiredAdults > 0) {
-        filter.push({
-          range: {
-            maxAdultCapacity: {
-              gte: guestRequirements.requiredAdults,
-            },
-          },
-        });
-      }
+        },
+      });
     }
 
     // 2. Search by name (if provided): multi_match with fuzziness: AUTO

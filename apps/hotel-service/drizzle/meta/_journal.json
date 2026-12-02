@@ -71,6 +71,13 @@
       "when": 1795895446994,
       "tag": "0009_sour_supreme_intelligence",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796203017144,
+      "tag": "0010_last_the_anarchist",
+      "breakpoints": true
     }
   ]
 }

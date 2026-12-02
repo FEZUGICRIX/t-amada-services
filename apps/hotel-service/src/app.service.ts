@@ -73,28 +73,15 @@ export class AppService {
     }
 
     const guestRequirements = resolveGuestRequirements(query);
-    if (guestRequirements) {
-      if (guestRequirements.requiredGuests > 0) {
-        conditions.push(
-          sql`coalesce((
-            select sum(hotel_rooms.available_rooms * (hotel_rooms.capacity_adults + hotel_rooms.capacity_children))
-            from hotel_rooms
-            where hotel_rooms.hotel_id = ${hotels.id}
-              and hotel_rooms.available_rooms > 0
-          ), 0) >= ${guestRequirements.requiredGuests}`,
-        );
-      }
-
-      if (guestRequirements.requiredAdults > 0) {
-        conditions.push(
-          sql`coalesce((
-            select sum(hotel_rooms.available_rooms * hotel_rooms.capacity_adults)
-            from hotel_rooms
-            where hotel_rooms.hotel_id = ${hotels.id}
-              and hotel_rooms.available_rooms > 0
-          ), 0) >= ${guestRequirements.requiredAdults}`,
-        );
-      }
+    if (guestRequirements && guestRequirements.requiredGuests > 0) {
+      conditions.push(
+        sql`coalesce((
+          select sum(hotel_rooms.available_rooms * (hotel_rooms.capacity_adults + hotel_rooms.capacity_children))
+          from hotel_rooms
+          where hotel_rooms.hotel_id = ${hotels.id}
+            and hotel_rooms.available_rooms > 0
+        ), 0) >= ${guestRequirements.requiredGuests}`,
+      );
     }
 
     if (query.city) {
@@ -214,6 +201,7 @@ export class AppService {
         id: hotelRooms.id,
         hotelId: hotelRooms.hotelId,
         name: hotelRooms.name,
+        category: hotelRooms.category,
         imageUrl: hotelRooms.imageUrl,
         capacityAdults: hotelRooms.capacityAdults,
         capacityChildren: hotelRooms.capacityChildren,
@@ -226,11 +214,12 @@ export class AppService {
       .from(hotelRooms)
       .where(and(eq(hotelRooms.hotelId, hotelId), gt(hotelRooms.availableRooms, 0)));
 
-    if (nightsCount === undefined) return rooms;
-
     return rooms.map((room) => ({
       ...room,
-      totalPrice: (Number(room.pricePerNight) * nightsCount).toFixed(2),
+      totalCapacity: room.capacityAdults + room.capacityChildren,
+      ...(nightsCount !== undefined
+        ? { totalPrice: (Number(room.pricePerNight) * nightsCount).toFixed(2) }
+        : {}),
     }));
   }
 

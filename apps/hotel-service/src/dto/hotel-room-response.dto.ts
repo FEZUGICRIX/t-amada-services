@@ -19,6 +19,13 @@ export class HotelRoomResponseDto {
   })
   name: string;
 
+  @ApiProperty({
+    enum: ['STANDARD', 'SUITE'],
+    example: 'STANDARD',
+    description: 'Room category (STANDARD or SUITE)',
+  })
+  category: 'STANDARD' | 'SUITE';
+
   @ApiPropertyOptional({
     example: 'https://images.unsplash.com/photo-1611892440504-42a792e24d32',
     nullable: true,
@@ -37,6 +44,12 @@ export class HotelRoomResponseDto {
     description: 'Maximum number of children',
   })
   capacityChildren: number;
+
+  @ApiProperty({
+    example: 3,
+    description: 'Total guest capacity (adults + children, infants are not counted)',
+  })
+  totalCapacity: number;
 
   @ApiProperty({
     example: true,

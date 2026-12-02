@@ -4,23 +4,18 @@ import type { SearchHotelsDto } from '../dto/search-hotels.dto';
 export const HOTELS_INDEX = 'hotels';
 
 export function resolveGuestRequirements(query: SearchHotelsDto): {
-  requiredAdults: number;
   requiredGuests: number;
 } | null {
   if (
     query.guestsCount === undefined &&
     query.adultsCount === undefined &&
-    query.childrenCount === undefined &&
-    query.infantsCount === undefined
+    query.childrenCount === undefined
   ) {
     return null;
   }
 
   return {
-    requiredAdults: query.adultsCount ?? 0,
-    requiredGuests:
-      query.guestsCount ??
-      (query.adultsCount ?? 1) + (query.childrenCount ?? 0) + (query.infantsCount ?? 0),
+    requiredGuests: query.guestsCount ?? (query.adultsCount ?? 1) + (query.childrenCount ?? 0),
   };
 }
 
