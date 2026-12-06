@@ -2,7 +2,121 @@ import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema';
-import { vehicles } from './schema';
+import { vehicles, type NewVehicle } from './schema';
+
+interface CityTransferConfig {
+  city: string;
+  baseMultiplier: number;
+}
+
+const TRANSFER_CITIES: CityTransferConfig[] = [
+  { city: 'Сочи', baseMultiplier: 1.0 },
+  { city: 'Москва', baseMultiplier: 1.35 },
+  { city: 'Санкт-Петербург', baseMultiplier: 1.2 },
+  { city: 'Екатеринбург', baseMultiplier: 0.9 },
+  { city: 'Калининград', baseMultiplier: 0.95 },
+  { city: 'Тюмень', baseMultiplier: 0.9 },
+  { city: 'Казань', baseMultiplier: 0.95 },
+];
+
+function formatPrice(base: number, multiplier: number): string {
+  const rounded = Math.round((base * multiplier) / 50) * 50;
+  return rounded.toFixed(2);
+}
+
+function buildCityVehicles(cfg: CityTransferConfig): NewVehicle[] {
+  const m = cfg.baseMultiplier;
+  return [
+    {
+      model: 'Skoda Octavia (Standard)',
+      city: cfg.city,
+      vehicleClass: 'STANDARD',
+      vehicleTypeName: 'Седан',
+      capacity: 4,
+      maxPassengers: 4,
+      baggageCapacityInfo: '2 больших чемодана',
+      transferRouteType: 'ONE_WAY',
+      price: formatPrice(1500, m),
+    },
+    {
+      model: 'Toyota Camry (Comfort+)',
+      city: cfg.city,
+      vehicleClass: 'STANDARD',
+      vehicleTypeName: 'Седан',
+      capacity: 4,
+      maxPassengers: 4,
+      baggageCapacityInfo: '3 чемодана, просторный салон',
+      transferRouteType: 'ONE_WAY',
+      price: formatPrice(2200, m),
+    },
+    {
+      model: 'Skoda Octavia (Standard)',
+      city: cfg.city,
+      vehicleClass: 'STANDARD',
+      vehicleTypeName: 'Седан',
+      capacity: 4,
+      maxPassengers: 4,
+      baggageCapacityInfo: '2 больших чемодана',
+      transferRouteType: 'ROUND_TRIP',
+      price: formatPrice(2800, m),
+    },
+    {
+      model: 'Mercedes-Benz E-Class (Business)',
+      city: cfg.city,
+      vehicleClass: 'STANDARD',
+      vehicleTypeName: 'Премиум-седан',
+      capacity: 3,
+      maxPassengers: 3,
+      baggageCapacityInfo: '2 места багажа + ручная кладь',
+      transferRouteType: 'ROUND_TRIP',
+      price: formatPrice(3800, m),
+    },
+    {
+      model: 'Hyundai H-1 (Family Minivan)',
+      city: cfg.city,
+      vehicleClass: 'MINIVAN',
+      vehicleTypeName: 'Минивэн',
+      capacity: 7,
+      maxPassengers: 7,
+      baggageCapacityInfo: 'до 6 чемоданов, детские кресла по запросу',
+      transferRouteType: 'ONE_WAY',
+      price: formatPrice(3000, m),
+    },
+    {
+      model: 'Mercedes-Benz V-Class (VIP Minivan)',
+      city: cfg.city,
+      vehicleClass: 'MINIVAN',
+      vehicleTypeName: 'Минивэн',
+      capacity: 6,
+      maxPassengers: 6,
+      baggageCapacityInfo: 'увеличенный багажник, 6 мест багажа',
+      transferRouteType: 'ONE_WAY',
+      price: formatPrice(5600, m),
+    },
+    {
+      model: 'Hyundai H-1 (Family Minivan)',
+      city: cfg.city,
+      vehicleClass: 'MINIVAN',
+      vehicleTypeName: 'Минивэн',
+      capacity: 7,
+      maxPassengers: 7,
+      baggageCapacityInfo: 'до 6 чемоданов, детские кресла по запросу',
+      transferRouteType: 'ROUND_TRIP',
+      price: formatPrice(5400, m),
+    },
+    {
+      model: 'Mercedes-Benz V-Class (VIP Minivan)',
+      city: cfg.city,
+      vehicleClass: 'MINIVAN',
+      vehicleTypeName: 'Минивэн',
+      capacity: 6,
+      maxPassengers: 6,
+      baggageCapacityInfo: 'увеличенный багажник, 6 мест багажа',
+      transferRouteType: 'ROUND_TRIP',
+      price: formatPrice(9800, m),
+    },
+  ];
+}
 
 async function seed() {
   const connectionString = process.env.DATABASE_URL;
@@ -13,168 +127,11 @@ async function seed() {
   const pool = new Pool({ connectionString });
   const db = drizzle(pool, { schema });
 
-  console.log('🌱 [transfer-service] Seeding initial vehicles data...');
+  const initialVehicles = TRANSFER_CITIES.flatMap(buildCityVehicles);
 
-  const initialVehicles = [
-    // Сочи
-    {
-      model: 'Skoda Octavia (Standard)',
-      city: 'Сочи',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '2 больших чемодана',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '1500.00',
-    },
-    {
-      model: 'Toyota Camry (Comfort+)',
-      city: 'Сочи',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '3 чемодана, просторный салон',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '2200.00',
-    },
-    {
-      model: 'Mercedes-Benz E-Class (Business)',
-      city: 'Сочи',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Премиум-седан',
-      capacity: 3,
-      maxPassengers: 3,
-      baggageCapacityInfo: '2 места багажа + ручная кладь',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '3500.00',
-    },
-    {
-      model: 'Mercedes-Benz V-Class (VIP Minivan)',
-      city: 'Сочи',
-      vehicleClass: 'MINIVAN' as const,
-      vehicleTypeName: 'Минивэн',
-      capacity: 6,
-      maxPassengers: 6,
-      baggageCapacityInfo: 'увеличенный багажник, 6 мест багажа',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '6000.00',
-    },
-    {
-      model: 'Hyundai H-1 (Family Minivan)',
-      city: 'Сочи',
-      vehicleClass: 'MINIVAN' as const,
-      vehicleTypeName: 'Минивэн',
-      capacity: 7,
-      maxPassengers: 7,
-      baggageCapacityInfo: 'до 6 чемоданов, детские кресла по запросу',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '4800.00',
-    },
-    // Москва
-    {
-      model: 'Skoda Octavia (Standard)',
-      city: 'Москва',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '2 больших чемодана',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '2100.00',
-    },
-    {
-      model: 'Mercedes-Benz E-Class (Business)',
-      city: 'Москва',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Премиум-седан',
-      capacity: 3,
-      maxPassengers: 3,
-      baggageCapacityInfo: '2 места багажа + ручная кладь',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '5400.00',
-    },
-    {
-      model: 'Mercedes-Benz V-Class (VIP Minivan)',
-      city: 'Москва',
-      vehicleClass: 'MINIVAN' as const,
-      vehicleTypeName: 'Минивэн',
-      capacity: 6,
-      maxPassengers: 6,
-      baggageCapacityInfo: 'увеличенный багажник, 6 мест багажа',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '6900.00',
-    },
-    // Санкт-Петербург
-    {
-      model: 'Toyota Camry (Comfort+)',
-      city: 'Санкт-Петербург',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '3 чемодана, просторный салон',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '1900.00',
-    },
-    {
-      model: 'Mercedes-Benz E-Class (Business)',
-      city: 'Санкт-Петербург',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Премиум-седан',
-      capacity: 3,
-      maxPassengers: 3,
-      baggageCapacityInfo: '2 места багажа + ручная кладь',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '4600.00',
-    },
-    {
-      model: 'Hyundai H-1 (Family Minivan)',
-      city: 'Санкт-Петербург',
-      vehicleClass: 'MINIVAN' as const,
-      vehicleTypeName: 'Минивэн',
-      capacity: 7,
-      maxPassengers: 7,
-      baggageCapacityInfo: 'до 6 чемоданов, детские кресла по запросу',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '5200.00',
-    },
-    // Екатеринбург
-    {
-      model: 'Skoda Octavia (Standard)',
-      city: 'Екатеринбург',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '2 больших чемодана',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '1300.00',
-    },
-    {
-      model: 'Toyota Camry (Comfort+)',
-      city: 'Екатеринбург',
-      vehicleClass: 'STANDARD' as const,
-      vehicleTypeName: 'Седан',
-      capacity: 4,
-      maxPassengers: 4,
-      baggageCapacityInfo: '3 чемодана, просторный салон',
-      transferRouteType: 'ROUND_TRIP' as const,
-      price: '2800.00',
-    },
-    {
-      model: 'Hyundai H-1 (Family Minivan)',
-      city: 'Екатеринбург',
-      vehicleClass: 'MINIVAN' as const,
-      vehicleTypeName: 'Минивэн',
-      capacity: 7,
-      maxPassengers: 7,
-      baggageCapacityInfo: 'до 6 чемоданов, детские кресла по запросу',
-      transferRouteType: 'ONE_WAY' as const,
-      price: '2600.00',
-    },
-  ];
+  console.log(
+    `🌱 [transfer-service] Seeding ${initialVehicles.length} vehicles across ${TRANSFER_CITIES.length} cities...`,
+  );
 
   try {
     for (const vehicle of initialVehicles) {
