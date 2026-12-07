@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { eq } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema';
@@ -31,14 +32,13 @@ async function seed() {
       price: '75.00',
     },
     {
-      title: 'Стандартная защита туриста и багажа',
+      title: 'Стандартная защита туриста',
       planType: InsurancePlanType.BASIC,
       coverageAmount: '3500000.00',
       coveredRisks: [
         'Экстренная медицинская помощь',
         'Амбулаторное и стационарное лечение',
         'Экстренная стоматология',
-        'Утрата или задержка багажа',
         'Медицинская эвакуация',
       ],
       exclusions: 'Хронические заболевания, экстремальные виды спорта без дополнительной опции',
@@ -53,7 +53,7 @@ async function seed() {
         'Полная оплата медикаментов и высокотехнологичных обследований',
         'Экстренная стоматология до $1000',
         'Задержка и отмена рейса',
-        'Утрата багажа и документов',
+        'Утрата документов',
         'Юридическая поддержка за рубежом',
         'Досрочное возвращение близких родственников',
       ],
@@ -76,6 +76,23 @@ async function seed() {
   ];
 
   try {
+    const [existingRenamed] = await db
+      .select({ id: insurancePolicies.id })
+      .from(insurancePolicies)
+      .where(eq(insurancePolicies.title, 'Стандартная защита туриста'))
+      .limit(1);
+
+    if (existingRenamed) {
+      await db
+        .delete(insurancePolicies)
+        .where(eq(insurancePolicies.title, 'Стандартная защита туриста и багажа'));
+    } else {
+      await db
+        .update(insurancePolicies)
+        .set({ title: 'Стандартная защита туриста' })
+        .where(eq(insurancePolicies.title, 'Стандартная защита туриста и багажа'));
+    }
+
     for (const policy of initialPolicies) {
       await db
         .insert(insurancePolicies)
