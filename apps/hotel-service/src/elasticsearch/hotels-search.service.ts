@@ -190,6 +190,8 @@ export class HotelsSearchService implements OnModuleInit, OnModuleDestroy {
         imageUrl: doc.imageUrl,
         tags: doc.tags,
         hasBreakfast: doc.hasBreakfast,
+        hasFreeCancellation: doc.hasFreeCancellation,
+        cancellationPolicy: doc.cancellationPolicy ?? null,
         availableRooms: doc.availableRooms,
         pricePerNight: doc.pricePerNight.toFixed(2),
       }));

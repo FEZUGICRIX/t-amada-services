@@ -127,21 +127,27 @@ export class AppService {
     if (query.hasFreeCancellation !== undefined) {
       if (query.hasFreeCancellation) {
         conditions.push(
-          sql`exists (
-            select 1 from hotel_rooms
-            where hotel_rooms.hotel_id = ${hotels.id}
-              and hotel_rooms.available_rooms > 0
-              and hotel_rooms.has_free_cancellation = true
-          )`,
+          or(
+            eq(hotels.hasFreeCancellation, true),
+            sql`exists (
+              select 1 from hotel_rooms
+              where hotel_rooms.hotel_id = ${hotels.id}
+                and hotel_rooms.available_rooms > 0
+                and hotel_rooms.has_free_cancellation = true
+            )`,
+          )!,
         );
       } else {
         conditions.push(
-          sql`not exists (
-            select 1 from hotel_rooms
-            where hotel_rooms.hotel_id = ${hotels.id}
-              and hotel_rooms.available_rooms > 0
-              and hotel_rooms.has_free_cancellation = true
-          )`,
+          and(
+            eq(hotels.hasFreeCancellation, false),
+            sql`not exists (
+              select 1 from hotel_rooms
+              where hotel_rooms.hotel_id = ${hotels.id}
+                and hotel_rooms.available_rooms > 0
+                and hotel_rooms.has_free_cancellation = true
+            )`,
+          )!,
         );
       }
     }
@@ -168,6 +174,8 @@ export class AppService {
         imageUrl: hotels.imageUrl,
         tags: hotels.tags,
         hasBreakfast: hotels.hasBreakfast,
+        hasFreeCancellation: hotels.hasFreeCancellation,
+        cancellationPolicy: hotels.cancellationPolicy,
         availableRooms: hotels.availableRooms,
         pricePerNight: hotels.pricePerNight,
       })

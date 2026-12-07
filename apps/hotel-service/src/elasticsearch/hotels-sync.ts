@@ -14,7 +14,11 @@ export function buildHotelDocument(hotel: Hotel, rooms: HotelRoom[]): HotelDocum
   const hasBreakfast =
     hotel.hasBreakfast || rooms.some((r) => r.availableRooms > 0 && r.hasBreakfast);
 
-  const hasFreeCancellation = rooms.some((r) => r.availableRooms > 0 && r.hasFreeCancellation);
+  const hasFreeCancellation =
+    hotel.hasFreeCancellation || rooms.some((r) => r.availableRooms > 0 && r.hasFreeCancellation);
+
+  const cancellationPolicy =
+    hotel.cancellationPolicy ?? (hasFreeCancellation ? 'Бесплатная отмена' : null);
 
   const availableRoomsWithPrice = rooms.filter((r) => r.availableRooms > 0);
   const maxAdultCapacity = availableRoomsWithPrice.reduce(
@@ -32,7 +36,7 @@ export function buildHotelDocument(hotel: Hotel, rooms: HotelRoom[]): HotelDocum
 
   const allTags = Array.from(
     new Set([...(hotel.tags ?? []), ...rooms.flatMap((r) => r.tags ?? [])]),
-  );
+  ).slice(0, 9);
 
   return {
     id: hotel.id,
@@ -46,6 +50,7 @@ export function buildHotelDocument(hotel: Hotel, rooms: HotelRoom[]): HotelDocum
     tags: allTags,
     hasBreakfast,
     hasFreeCancellation,
+    cancellationPolicy,
     availableRooms,
     maxAdultCapacity,
     maxGuestCapacity,
@@ -77,6 +82,7 @@ export async function ensureHotelsIndex(
       properties: {
         maxAdultCapacity: { type: 'integer' },
         maxGuestCapacity: { type: 'integer' },
+        cancellationPolicy: { type: 'keyword', ignore_above: 256 },
       },
     });
   } catch (error) {

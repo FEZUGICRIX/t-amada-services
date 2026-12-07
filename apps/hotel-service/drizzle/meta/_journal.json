@@ -78,6 +78,13 @@
       "when": 1796203017144,
       "tag": "0010_last_the_anarchist",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796646376564,
+      "tag": "0011_polite_norrin_radd",
+      "breakpoints": true
     }
   ]
 }
