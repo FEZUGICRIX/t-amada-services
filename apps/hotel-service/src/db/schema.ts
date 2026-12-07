@@ -37,6 +37,8 @@ export const hotels = pgTable('hotels', {
   imageUrl: varchar('image_url', { length: 500 }),
   tags: jsonb('tags').$type<string[]>().notNull().default([]),
   hasBreakfast: boolean('has_breakfast').notNull().default(false),
+  hasFreeCancellation: boolean('has_free_cancellation').notNull().default(false),
+  cancellationPolicy: varchar('cancellation_policy', { length: 255 }),
   availableRooms: integer('available_rooms').notNull(),
   pricePerNight: numeric('price_per_night', { precision: 10, scale: 2 }).notNull(),
 });

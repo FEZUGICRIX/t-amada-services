@@ -68,6 +68,19 @@ export class HotelResponseDto {
   hasBreakfast: boolean;
 
   @ApiProperty({
+    example: true,
+    description: 'Whether free cancellation is available',
+  })
+  hasFreeCancellation: boolean;
+
+  @ApiPropertyOptional({
+    example: 'Бесплатная отмена',
+    nullable: true,
+    description: 'Human-readable cancellation policy',
+  })
+  cancellationPolicy?: string | null;
+
+  @ApiProperty({
     example: 50,
     description: 'Available rooms of this type',
   })

@@ -31,6 +31,7 @@ export interface HotelDocument {
   tags: string[];
   hasBreakfast: boolean;
   hasFreeCancellation: boolean;
+  cancellationPolicy: string | null;
   availableRooms: number;
   maxAdultCapacity: number;
   maxGuestCapacity: number;
@@ -116,6 +117,10 @@ export const HOTELS_INDEX_DEFINITION: estypes.IndicesCreateRequest = {
       },
       hasFreeCancellation: {
         type: 'boolean',
+      },
+      cancellationPolicy: {
+        type: 'keyword',
+        ignore_above: 256,
       },
     },
   },
