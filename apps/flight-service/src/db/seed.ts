@@ -1,8 +1,10 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { and, eq, lt, notExists, sql } from 'drizzle-orm';
 import { Client } from '@elastic/elasticsearch';
+import { ensureDrizzleSchema } from '@t-amada/common';
 import * as schema from './schema';
 import { flightBookings, flights, type DbFlightStop, type NewFlight } from './schema';
 import { syncCitiesIndex } from '../elasticsearch/cities-sync';
@@ -3350,6 +3352,14 @@ async function seed() {
   );
 
   try {
+    await ensureDrizzleSchema({
+      serviceName: 'flight-service',
+      anchorTable: 'flights',
+      callerDir: __dirname,
+      query: (sqlText) => pool.query(sqlText),
+      migrate: (migrationsFolder) => migrate(db, { migrationsFolder }),
+    });
+
     // Clean up expired unbooked flights from previous runs so past dates don't pile up
     const todayStartMsk = futureDate(0, '00:00:00+03:00');
     await db

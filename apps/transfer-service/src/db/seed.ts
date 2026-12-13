@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { ensureDrizzleSchema } from '@t-amada/common';
 import * as schema from './schema';
 import { vehicles, type NewVehicle } from './schema';
 
@@ -134,6 +136,14 @@ async function seed() {
   );
 
   try {
+    await ensureDrizzleSchema({
+      serviceName: 'transfer-service',
+      anchorTable: 'vehicles',
+      callerDir: __dirname,
+      query: (sqlText) => pool.query(sqlText),
+      migrate: (migrationsFolder) => migrate(db, { migrationsFolder }),
+    });
+
     for (const vehicle of initialVehicles) {
       await db
         .insert(vehicles)

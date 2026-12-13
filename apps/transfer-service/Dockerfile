@@ -61,4 +61,4 @@ USER node
 
 EXPOSE 3004
 
-CMD ["node", "dist/apps/transfer-service/src/main.js"]
+CMD ["sh", "-c", "if [ \"${RUN_SEED:-true}\" = \"true\" ]; then node dist/apps/transfer-service/src/db/seed.js; fi && exec node dist/apps/transfer-service/src/main.js"]

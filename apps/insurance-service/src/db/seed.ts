@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { eq } from 'drizzle-orm';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { ensureDrizzleSchema } from '@t-amada/common';
 import * as schema from './schema';
 import { insurancePolicies } from './schema';
 import { InsurancePlanType } from '../enums/insurance-plan-type.enum';
@@ -76,6 +78,14 @@ async function seed() {
   ];
 
   try {
+    await ensureDrizzleSchema({
+      serviceName: 'insurance-service',
+      anchorTable: 'insurance_policies',
+      callerDir: __dirname,
+      query: (sqlText) => pool.query(sqlText),
+      migrate: (migrationsFolder) => migrate(db, { migrationsFolder }),
+    });
+
     const [existingRenamed] = await db
       .select({ id: insurancePolicies.id })
       .from(insurancePolicies)

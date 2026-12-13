@@ -61,4 +61,4 @@ USER node
 
 EXPOSE 3002
 
-CMD ["node", "dist/apps/hotel-service/src/main.js"]
+CMD ["sh", "-c", "if [ \"${RUN_SEED:-true}\" = \"true\" ]; then node dist/apps/hotel-service/src/db/seed.js; fi && exec node dist/apps/hotel-service/src/main.js"]

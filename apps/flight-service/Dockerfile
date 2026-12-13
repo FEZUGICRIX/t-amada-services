@@ -61,4 +61,4 @@ USER node
 
 EXPOSE 3001
 
-CMD ["node", "dist/apps/flight-service/src/main.js"]
+CMD ["sh", "-c", "if [ \"${RUN_SEED:-true}\" = \"true\" ]; then node dist/apps/flight-service/src/db/seed.js; fi && exec node dist/apps/flight-service/src/main.js"]

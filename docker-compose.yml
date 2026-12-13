@@ -56,6 +56,7 @@ services:
       API_PREFIX: api/v1/flight
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/flight_db
       ELASTICSEARCH_URL: http://elasticsearch:9200
+      RUN_SEED: ${RUN_SEED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -79,6 +80,7 @@ services:
       API_PREFIX: api/v1/hotel
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/hotel_db
       ELASTICSEARCH_URL: http://elasticsearch:9200
+      RUN_SEED: ${RUN_SEED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +103,7 @@ services:
       SERVICE_NAME: insurance-service
       API_PREFIX: api/v1/insurance
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/insurance_db
+      RUN_SEED: ${RUN_SEED:-true}
     depends_on:
       postgres:
         condition: service_healthy
@@ -121,6 +124,7 @@ services:
       SERVICE_NAME: transfer-service
       API_PREFIX: api/v1/transfer
       DATABASE_URL: postgres://postgres:postgrespassword@postgres:5432/transfer_db
+      RUN_SEED: ${RUN_SEED:-true}
     depends_on:
       postgres:
         condition: service_healthy
