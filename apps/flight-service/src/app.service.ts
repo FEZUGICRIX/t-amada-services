@@ -14,6 +14,9 @@ import { SearchFlightsDto } from './dto/search-flights.dto';
 import { CitiesSearchService } from './elasticsearch/cities-search.service';
 import { POPULAR_CITIES } from './elasticsearch/city-metadata';
 
+const MIN_DEPARTURE_LEAD_HOURS = 3;
+const MIN_DEPARTURE_LEAD_MS = MIN_DEPARTURE_LEAD_HOURS * 60 * 60 * 1000;
+
 @Injectable()
 export class AppService {
   private readonly logger = new Logger(AppService.name);
@@ -81,8 +84,12 @@ export class AppService {
     const adultsCount = query.adultsCount ?? 1;
     const childrenCount = query.childrenCount ?? 0;
     const seatsNeeded = adultsCount + childrenCount;
+    const minDepartureTime = new Date(Date.now() + MIN_DEPARTURE_LEAD_MS);
 
-    const conditions: SQL[] = [gte(flights.availableSeats, seatsNeeded > 0 ? seatsNeeded : 1)];
+    const conditions: SQL[] = [
+      gte(flights.availableSeats, seatsNeeded > 0 ? seatsNeeded : 1),
+      gte(flights.departureTime, minDepartureTime),
+    ];
 
     if (query.minSeats !== undefined) {
       conditions.push(gte(flights.availableSeats, query.minSeats));

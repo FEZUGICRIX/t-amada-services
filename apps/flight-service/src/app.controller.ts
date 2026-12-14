@@ -46,7 +46,10 @@ export class AppController {
 
   @Get('search')
   @ApiTags('Flights')
-  @ApiOperation({ summary: 'Search available flights' })
+  @ApiOperation({
+    summary: 'Search available flights',
+    description: 'Returns available flights departing at least 3 hours from the current time.',
+  })
   @ApiOkResponse({ type: [FlightResponseDto] })
   async searchFlights(@Query() query: SearchFlightsDto): Promise<FlightResponseDto[]> {
     return this.appService.searchFlights(query);
