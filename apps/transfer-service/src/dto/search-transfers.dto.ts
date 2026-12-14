@@ -78,14 +78,6 @@ export class SearchTransfersDto {
   sortBy?: 'price_asc' | 'price_desc' | 'default' = 'default';
 
   @ApiPropertyOptional({
-    description: 'Vehicle model name filter',
-    example: 'Mercedes',
-  })
-  @IsOptional()
-  @IsString()
-  model?: string;
-
-  @ApiPropertyOptional({
     description: 'Minimum required vehicle capacity',
     example: 4,
   })

@@ -149,10 +149,6 @@ export class AppService {
       conditions.push(lte(flights.price, query.maxPrice.toString()));
     }
 
-    if (query.flightNumber) {
-      conditions.push(ilike(flights.flightNumber, `%${query.flightNumber.trim()}%`));
-    }
-
     let orderByClause: SQL;
     if (query.sortBy === 'price_asc') {
       orderByClause = asc(flights.price);

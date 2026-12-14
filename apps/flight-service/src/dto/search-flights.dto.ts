@@ -134,14 +134,6 @@ export class SearchFlightsDto {
   sortBy?: 'price_asc' | 'price_desc' | 'default' = 'default';
 
   @ApiPropertyOptional({
-    description: 'Flight code/number (e.g. SU-1120)',
-    example: 'SU-1120',
-  })
-  @IsOptional()
-  @IsString()
-  flightNumber?: string;
-
-  @ApiPropertyOptional({
     description: 'Minimum required available seats',
     example: 1,
   })

@@ -47,10 +47,6 @@ export class AppService {
       conditions.push(eq(vehicles.transferRouteType, query.routeType));
     }
 
-    if (query.model) {
-      conditions.push(ilike(vehicles.model, `%${query.model.trim()}%`));
-    }
-
     if (query.minPrice !== undefined) {
       conditions.push(gte(vehicles.price, query.minPrice.toString()));
     }
