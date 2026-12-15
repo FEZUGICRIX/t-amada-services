@@ -1,13 +1,14 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
+  ApiHeader,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { HealthResponseDto } from '@t-amada/common';
+import { extractIdempotencyKey, HealthResponseDto, IDEMPOTENCY_KEY_HEADER } from '@t-amada/common';
 import { AppService } from './app.service';
 import { BookingResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
@@ -46,8 +47,16 @@ export class AppController {
   @ApiBadRequestResponse({ description: 'DTO validation error (400)' })
   @ApiNotFoundResponse({ description: 'Resource not found (404)' })
   @ApiConflictResponse({ description: 'Resource unavailable / no capacity left (409)' })
-  async book(@Body() dto: CreateBookingDto): Promise<BookingResponseDto> {
-    return this.appService.bookTransfer(dto);
+  @ApiHeader({
+    name: IDEMPOTENCY_KEY_HEADER,
+    required: false,
+    description: 'Idempotency key for safe booking retries',
+  })
+  async book(
+    @Body() dto: CreateBookingDto,
+    @Headers() headers: Record<string, string | string[] | undefined>,
+  ): Promise<BookingResponseDto> {
+    return this.appService.bookTransfer(dto, extractIdempotencyKey(headers));
   }
 
   @Post('cancel')

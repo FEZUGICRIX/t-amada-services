@@ -14,7 +14,7 @@
     "start:all": "pnpm --parallel run start:dev",
     "lint": "eslint \"{apps,libs}/**/*.ts\" --fix",
     "format": "prettier --write \"{apps,libs}/**/*.ts\"",
-    "test": "pnpm --recursive run test",
+    "test": "pnpm --recursive --if-present run test",
     "db:generate:all": "pnpm --filter \"./apps/*\" run db:generate",
     "db:push:all": "pnpm --filter \"./apps/*\" run db:push",
     "db:seed:all": "pnpm --filter \"./apps/*\" run db:seed",

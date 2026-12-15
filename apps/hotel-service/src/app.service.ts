@@ -7,9 +7,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, SQL } from 'drizzle-orm';
-import { BookingStatus, HealthResponseDto } from '@t-amada/common';
+import {
+  BookingStatus,
+  createDrizzleIdempotencyStore,
+  executeIdempotent,
+  HealthResponseDto,
+} from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
-import { hotelBookings, hotelRooms, hotels, type HotelRoom } from './db/schema';
+import { hotelBookings, hotelRooms, hotels, idempotencyKeys, type HotelRoom } from './db/schema';
 import { BookingResponseDto, BookingRoomItemResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -231,100 +236,113 @@ export class AppService {
     }));
   }
 
-  async bookHotel(dto: CreateBookingDto): Promise<BookingResponseDto> {
+  async bookHotel(dto: CreateBookingDto, idempotencyKey?: string): Promise<BookingResponseDto> {
     this.resolveNights(dto.checkIn, dto.checkOut);
 
     let hotelIdToSync: string | undefined;
 
     const booking = await this.db.transaction(async (tx) => {
-      const requestedItems = await this.resolveRequestedRooms(tx, dto);
-      const totalRoomsCount = requestedItems.reduce((sum, item) => sum + item.quantity, 0);
-      const sortedItems = [...requestedItems].sort((a, b) => a.roomId.localeCompare(b.roomId));
-      const roomById = new Map<string, HotelRoom>();
+      const { response } = await executeIdempotent<BookingResponseDto>({
+        idempotencyKey,
+        payload: dto,
+        store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
+        execute: async () => {
+          const requestedItems = await this.resolveRequestedRooms(tx, dto);
+          const totalRoomsCount = requestedItems.reduce((sum, item) => sum + item.quantity, 0);
+          const sortedItems = [...requestedItems].sort((a, b) => a.roomId.localeCompare(b.roomId));
+          const roomById = new Map<string, HotelRoom>();
 
-      for (const item of sortedItems) {
-        const [updatedRoom] = await tx
-          .update(hotelRooms)
-          .set({ availableRooms: sql`${hotelRooms.availableRooms} - ${item.quantity}` })
-          .where(
-            and(
-              eq(hotelRooms.id, item.roomId),
-              eq(hotelRooms.hotelId, dto.resourceId),
-              gte(hotelRooms.availableRooms, item.quantity),
-            ),
-          )
-          .returning();
+          for (const item of sortedItems) {
+            const [updatedRoom] = await tx
+              .update(hotelRooms)
+              .set({ availableRooms: sql`${hotelRooms.availableRooms} - ${item.quantity}` })
+              .where(
+                and(
+                  eq(hotelRooms.id, item.roomId),
+                  eq(hotelRooms.hotelId, dto.resourceId),
+                  gte(hotelRooms.availableRooms, item.quantity),
+                ),
+              )
+              .returning();
 
-        if (!updatedRoom) {
-          const [existingRoom] = await tx
-            .select({ id: hotelRooms.id, hotelId: hotelRooms.hotelId })
-            .from(hotelRooms)
-            .where(eq(hotelRooms.id, item.roomId))
-            .limit(1);
+            if (!updatedRoom) {
+              const [existingRoom] = await tx
+                .select({ id: hotelRooms.id, hotelId: hotelRooms.hotelId })
+                .from(hotelRooms)
+                .where(eq(hotelRooms.id, item.roomId))
+                .limit(1);
 
-          if (!existingRoom) {
-            throw new NotFoundException('Hotel room not found');
+              if (!existingRoom) {
+                throw new NotFoundException('Hotel room not found');
+              }
+
+              if (existingRoom.hotelId !== dto.resourceId) {
+                throw new BadRequestException(
+                  'Booked rooms do not belong to the specified hotel resourceId',
+                );
+              }
+
+              throw new ConflictException('Not enough available rooms');
+            }
+
+            roomById.set(item.roomId, updatedRoom);
           }
 
-          if (existingRoom.hotelId !== dto.resourceId) {
-            throw new BadRequestException(
-              'Booked rooms do not belong to the specified hotel resourceId',
-            );
-          }
+          const hotelId = dto.resourceId;
+          hotelIdToSync = hotelId;
 
-          throw new ConflictException('Not enough available rooms');
-        }
+          await tx
+            .update(hotels)
+            .set({
+              availableRooms: sql`greatest(0, ${hotels.availableRooms} - ${totalRoomsCount})`,
+            })
+            .where(eq(hotels.id, hotelId));
 
-        roomById.set(item.roomId, updatedRoom);
-      }
+          const responseItems: BookingRoomItemResponseDto[] = requestedItems.map((item) => {
+            const room = roomById.get(item.roomId)!;
+            return {
+              roomId: room.id,
+              roomName: room.name,
+              quantity: item.quantity,
+              pricePerNight: room.pricePerNight,
+            };
+          });
 
-      const hotelId = dto.resourceId;
-      hotelIdToSync = hotelId;
+          const [newBooking] = await tx
+            .insert(hotelBookings)
+            .values({
+              hotelId,
+              roomId: requestedItems[0].roomId,
+              roomsCount: totalRoomsCount,
+              items: responseItems,
+              bookingReference: dto.bookingReference,
+              checkIn: dto.checkIn,
+              checkOut: dto.checkOut,
+              status: BookingStatus.CONFIRMED,
+            })
+            .returning();
 
-      await tx
-        .update(hotels)
-        .set({ availableRooms: sql`greatest(0, ${hotels.availableRooms} - ${totalRoomsCount})` })
-        .where(eq(hotels.id, hotelId));
-
-      const responseItems: BookingRoomItemResponseDto[] = requestedItems.map((item) => {
-        const room = roomById.get(item.roomId)!;
-        return {
-          roomId: room.id,
-          roomName: room.name,
-          quantity: item.quantity,
-          pricePerNight: room.pricePerNight,
-        };
+          return {
+            id: newBooking.id,
+            bookingReference: newBooking.bookingReference,
+            hotelId: newBooking.hotelId,
+            roomId: newBooking.roomId!,
+            roomsCount: newBooking.roomsCount,
+            items: newBooking.items,
+            checkIn: newBooking.checkIn,
+            checkOut: newBooking.checkOut,
+            status: newBooking.status,
+            createdAt: newBooking.createdAt,
+          };
+        },
       });
 
-      const [newBooking] = await tx
-        .insert(hotelBookings)
-        .values({
-          hotelId,
-          roomId: requestedItems[0].roomId,
-          roomsCount: totalRoomsCount,
-          items: responseItems,
-          bookingReference: dto.bookingReference,
-          checkIn: dto.checkIn,
-          checkOut: dto.checkOut,
-          status: BookingStatus.CONFIRMED,
-        })
-        .returning();
-
-      return {
-        id: newBooking.id,
-        bookingReference: newBooking.bookingReference,
-        hotelId: newBooking.hotelId,
-        roomId: newBooking.roomId!,
-        roomsCount: newBooking.roomsCount,
-        items: newBooking.items,
-        checkIn: newBooking.checkIn,
-        checkOut: newBooking.checkOut,
-        status: newBooking.status,
-        createdAt: newBooking.createdAt,
-      };
+      return response;
     });
 
-    await this.syncHotelIndex(hotelIdToSync, 'booking');
+    if (hotelIdToSync) {
+      await this.syncHotelIndex(hotelIdToSync, 'booking');
+    }
     return booking;
   }
 

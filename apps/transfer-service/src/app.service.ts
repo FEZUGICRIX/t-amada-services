@@ -6,9 +6,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, lte, ne, sql, SQL } from 'drizzle-orm';
-import { BookingStatus, HealthResponseDto } from '@t-amada/common';
+import {
+  BookingStatus,
+  createDrizzleIdempotencyStore,
+  executeIdempotent,
+  HealthResponseDto,
+} from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
-import { transferBookings, vehicles } from './db/schema';
+import { idempotencyKeys, transferBookings, vehicles } from './db/schema';
 import { BookingResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -80,70 +85,79 @@ export class AppService {
     return selectQuery;
   }
 
-  async bookTransfer(dto: CreateBookingDto): Promise<BookingResponseDto> {
+  async bookTransfer(dto: CreateBookingDto, idempotencyKey?: string): Promise<BookingResponseDto> {
     return this.db.transaction(async (tx) => {
-      const [updatedVehicle] = await tx
-        .update(vehicles)
-        .set({
-          capacity: sql`${vehicles.capacity} - 1`,
-        })
-        .where(and(eq(vehicles.id, dto.resourceId), gte(vehicles.capacity, 1)))
-        .returning();
+      const { response } = await executeIdempotent<BookingResponseDto>({
+        idempotencyKey,
+        payload: dto,
+        store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
+        execute: async () => {
+          const [updatedVehicle] = await tx
+            .update(vehicles)
+            .set({
+              capacity: sql`${vehicles.capacity} - 1`,
+            })
+            .where(and(eq(vehicles.id, dto.resourceId), gte(vehicles.capacity, 1)))
+            .returning();
 
-      if (!updatedVehicle) {
-        const [existingVehicle] = await tx
-          .select({ id: vehicles.id })
-          .from(vehicles)
-          .where(eq(vehicles.id, dto.resourceId))
-          .limit(1);
+          if (!updatedVehicle) {
+            const [existingVehicle] = await tx
+              .select({ id: vehicles.id })
+              .from(vehicles)
+              .where(eq(vehicles.id, dto.resourceId))
+              .limit(1);
 
-        if (!existingVehicle) {
-          throw new NotFoundException('Vehicle not found');
-        }
+            if (!existingVehicle) {
+              throw new NotFoundException('Vehicle not found');
+            }
 
-        throw new ConflictException('No available transfer capacity');
-      }
+            throw new ConflictException('No available transfer capacity');
+          }
 
-      const destinationAddress = dto.destinationAddress.trim();
-      if (!destinationAddress) {
-        throw new BadRequestException('destinationAddress cannot be empty');
-      }
+          const destinationAddress = dto.destinationAddress.trim();
+          if (!destinationAddress) {
+            throw new BadRequestException('destinationAddress cannot be empty');
+          }
 
-      const outboundTime = new Date(dto.outboundTime);
-      let returnTime: Date | null = null;
+          const outboundTime = new Date(dto.outboundTime);
+          let returnTime: Date | null = null;
 
-      if (updatedVehicle.transferRouteType === 'ROUND_TRIP') {
-        if (!dto.returnTime) {
-          throw new BadRequestException('returnTime is required for ROUND_TRIP transfers');
-        }
-        returnTime = new Date(dto.returnTime);
-        if (returnTime <= outboundTime) {
-          throw new BadRequestException('returnTime must be after outboundTime');
-        }
-      }
+          if (updatedVehicle.transferRouteType === 'ROUND_TRIP') {
+            if (!dto.returnTime) {
+              throw new BadRequestException('returnTime is required for ROUND_TRIP transfers');
+            }
+            returnTime = new Date(dto.returnTime);
+            if (returnTime <= outboundTime) {
+              throw new BadRequestException('returnTime must be after outboundTime');
+            }
+          }
 
-      const [booking] = await tx
-        .insert(transferBookings)
-        .values({
-          vehicleId: dto.resourceId,
-          bookingReference: dto.bookingReference,
-          destinationAddress,
-          outboundTime,
-          returnTime,
-          status: BookingStatus.CONFIRMED,
-        })
-        .returning();
+          const [booking] = await tx
+            .insert(transferBookings)
+            .values({
+              vehicleId: dto.resourceId,
+              bookingReference: dto.bookingReference,
+              destinationAddress,
+              outboundTime,
+              returnTime,
+              status: BookingStatus.CONFIRMED,
+            })
+            .returning();
 
-      return {
-        id: booking.id,
-        bookingReference: booking.bookingReference,
-        city: updatedVehicle.city,
-        destinationAddress: booking.destinationAddress,
-        outboundTime: booking.outboundTime,
-        returnTime: booking.returnTime,
-        status: booking.status,
-        createdAt: booking.createdAt,
-      };
+          return {
+            id: booking.id,
+            bookingReference: booking.bookingReference,
+            city: updatedVehicle.city,
+            destinationAddress: booking.destinationAddress,
+            outboundTime: booking.outboundTime,
+            returnTime: booking.returnTime,
+            status: booking.status,
+            createdAt: booking.createdAt,
+          };
+        },
+      });
+
+      return response;
     });
   }
 

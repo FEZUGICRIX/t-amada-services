@@ -1,8 +1,13 @@
 import { BadRequestException, Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, SQL } from 'drizzle-orm';
-import { BookingStatus, HealthResponseDto } from '@t-amada/common';
+import {
+  BookingStatus,
+  createDrizzleIdempotencyStore,
+  executeIdempotent,
+  HealthResponseDto,
+} from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
-import { insuranceBookings, insurancePolicies } from './db/schema';
+import { idempotencyKeys, insuranceBookings, insurancePolicies } from './db/schema';
 import { BookingResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -107,33 +112,42 @@ export class AppService {
     return (totalCents / 100).toFixed(2);
   }
 
-  async bookInsurance(dto: CreateBookingDto): Promise<BookingResponseDto> {
+  async bookInsurance(dto: CreateBookingDto, idempotencyKey?: string): Promise<BookingResponseDto> {
     return this.db.transaction(async (tx) => {
-      const [policy] = await tx
-        .select()
-        .from(insurancePolicies)
-        .where(eq(insurancePolicies.id, dto.resourceId))
-        .limit(1);
+      const { response } = await executeIdempotent<BookingResponseDto>({
+        idempotencyKey,
+        payload: dto,
+        store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
+        execute: async () => {
+          const [policy] = await tx
+            .select()
+            .from(insurancePolicies)
+            .where(eq(insurancePolicies.id, dto.resourceId))
+            .limit(1);
 
-      if (!policy) {
-        throw new NotFoundException('Insurance policy not found');
-      }
+          if (!policy) {
+            throw new NotFoundException('Insurance policy not found');
+          }
 
-      const [booking] = await tx
-        .insert(insuranceBookings)
-        .values({
-          policyId: dto.resourceId,
-          bookingReference: dto.bookingReference,
-          status: BookingStatus.CONFIRMED,
-        })
-        .returning();
+          const [booking] = await tx
+            .insert(insuranceBookings)
+            .values({
+              policyId: dto.resourceId,
+              bookingReference: dto.bookingReference,
+              status: BookingStatus.CONFIRMED,
+            })
+            .returning();
 
-      return {
-        id: booking.id,
-        bookingReference: booking.bookingReference,
-        status: booking.status,
-        createdAt: booking.createdAt,
-      };
+          return {
+            id: booking.id,
+            bookingReference: booking.bookingReference,
+            status: booking.status,
+            createdAt: booking.createdAt,
+          };
+        },
+      });
+
+      return response;
     });
   }
 

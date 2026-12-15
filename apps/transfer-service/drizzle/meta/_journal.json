@@ -36,6 +36,13 @@
       "when": 1796037175272,
       "tag": "0004_magical_dagger",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797356571386,
+      "tag": "0005_early_albert_cleary",
+      "breakpoints": true
     }
   ]
 }
