@@ -1,8 +1,13 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, SQL } from 'drizzle-orm';
-import { BookingStatus, HealthResponseDto } from '@t-amada/common';
+import {
+  BookingStatus,
+  createDrizzleIdempotencyStore,
+  executeIdempotent,
+  HealthResponseDto,
+} from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
-import { flightBookings, flights } from './db/schema';
+import { flightBookings, flights, idempotencyKeys } from './db/schema';
 import { BookingResponseDto } from './dto/booking-response.dto';
 import { CancelBookingResponseDto } from './dto/cancel-booking-response.dto';
 import { CancelBookingDto } from './dto/cancel-booking.dto';
@@ -224,7 +229,7 @@ export class AppService {
     });
   }
 
-  async bookFlight(dto: BookFlightDto): Promise<BookingResponseDto> {
+  async bookFlight(dto: BookFlightDto, idempotencyKey?: string): Promise<BookingResponseDto> {
     const adultsCount =
       dto.adultsCount !== undefined
         ? dto.adultsCount
@@ -236,50 +241,59 @@ export class AppService {
     const seatsToDeduct = adultsCount + childrenCount;
 
     return this.db.transaction(async (tx) => {
-      const [updatedFlight] = await tx
-        .update(flights)
-        .set({
-          availableSeats: sql`${flights.availableSeats} - ${seatsToDeduct}`,
-        })
-        .where(and(eq(flights.id, dto.resourceId), gte(flights.availableSeats, seatsToDeduct)))
-        .returning();
+      const { response } = await executeIdempotent<BookingResponseDto>({
+        idempotencyKey,
+        payload: dto,
+        store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
+        execute: async () => {
+          const [updatedFlight] = await tx
+            .update(flights)
+            .set({
+              availableSeats: sql`${flights.availableSeats} - ${seatsToDeduct}`,
+            })
+            .where(and(eq(flights.id, dto.resourceId), gte(flights.availableSeats, seatsToDeduct)))
+            .returning();
 
-      if (!updatedFlight) {
-        const [existingFlight] = await tx
-          .select({ id: flights.id })
-          .from(flights)
-          .where(eq(flights.id, dto.resourceId))
-          .limit(1);
+          if (!updatedFlight) {
+            const [existingFlight] = await tx
+              .select({ id: flights.id })
+              .from(flights)
+              .where(eq(flights.id, dto.resourceId))
+              .limit(1);
 
-        if (!existingFlight) {
-          throw new NotFoundException('Flight not found');
-        }
+            if (!existingFlight) {
+              throw new NotFoundException('Flight not found');
+            }
 
-        throw new ConflictException('Not enough available seats');
-      }
+            throw new ConflictException('Not enough available seats');
+          }
 
-      const [booking] = await tx
-        .insert(flightBookings)
-        .values({
-          flightId: dto.resourceId,
-          bookingReference: dto.bookingReference,
-          passengersCount: seatsToDeduct,
-          flightClass: dto.flightClass ?? updatedFlight.flightClass,
-          status: BookingStatus.CONFIRMED,
-        })
-        .returning();
+          const [booking] = await tx
+            .insert(flightBookings)
+            .values({
+              flightId: dto.resourceId,
+              bookingReference: dto.bookingReference,
+              passengersCount: seatsToDeduct,
+              flightClass: dto.flightClass ?? updatedFlight.flightClass,
+              status: BookingStatus.CONFIRMED,
+            })
+            .returning();
 
-      return {
-        id: booking.id,
-        bookingReference: booking.bookingReference,
-        status: booking.status,
-        passengersCount: booking.passengersCount,
-        flightClass: booking.flightClass,
-        adultsCount,
-        childrenCount,
-        infantsCount,
-        createdAt: booking.createdAt,
-      };
+          return {
+            id: booking.id,
+            bookingReference: booking.bookingReference,
+            status: booking.status,
+            passengersCount: booking.passengersCount,
+            flightClass: booking.flightClass,
+            adultsCount,
+            childrenCount,
+            infantsCount,
+            createdAt: booking.createdAt,
+          };
+        },
+      });
+
+      return response;
     });
   }
 

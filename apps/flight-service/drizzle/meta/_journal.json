@@ -36,6 +36,13 @@
       "when": 1795451476690,
       "tag": "0004_large_sally_floyd",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797356571223,
+      "tag": "0005_lovely_wendigo",
+      "breakpoints": true
     }
   ]
 }

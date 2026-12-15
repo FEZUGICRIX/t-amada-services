@@ -5,7 +5,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p tsconfig.lib.json"
+    "build": "tsc -p tsconfig.lib.json",
+    "test": "tsx --tsconfig ../../tsconfig.json --test src/**/*.spec.ts"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.5",
