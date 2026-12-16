@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { BaseBookingResponseDto } from '@t-amada/common';
 
 export class BookingResponseDto extends BaseBookingResponseDto {
@@ -31,6 +31,18 @@ export class BookingResponseDto extends BaseBookingResponseDto {
     description: 'Number of infant passengers',
   })
   infantsCount?: number;
+
+  @ApiProperty({
+    example: '12500.00',
+    description: 'Final total booking price formatted to 2 decimal places',
+  })
+  price: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Whether the supplier price changed compared to the initial quote',
+  })
+  priceChanged?: boolean;
 }
 
 export class FlightBookingResponseDto extends BookingResponseDto {}

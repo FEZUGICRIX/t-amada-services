@@ -138,6 +138,22 @@ export async function syncAllHotels(
         `Successfully synced ${documents.length} hotels into Elasticsearch index "${HOTELS_INDEX}".`,
       );
     }
+
+    await client.deleteByQuery({
+      index: HOTELS_INDEX,
+      refresh: true,
+      query: {
+        bool: {
+          must_not: [
+            {
+              ids: {
+                values: documents.map((d) => d.id),
+              },
+            },
+          ],
+        },
+      },
+    });
   }
 }
 

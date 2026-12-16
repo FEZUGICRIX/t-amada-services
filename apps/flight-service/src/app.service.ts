@@ -1,10 +1,15 @@
 import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, SQL } from 'drizzle-orm';
 import {
+  BookingChaosOptions,
   BookingStatus,
+  computeSimulatedPrice,
   createDrizzleIdempotencyStore,
   executeIdempotent,
   HealthResponseDto,
+  readBookingChaosConfig,
+  rollBookingChaos,
+  throwSimulatedBookingError,
 } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { flightBookings, flights, idempotencyKeys } from './db/schema';
@@ -19,7 +24,7 @@ import { SearchFlightsDto } from './dto/search-flights.dto';
 import { CitiesSearchService } from './elasticsearch/cities-search.service';
 import { POPULAR_CITIES } from './elasticsearch/city-metadata';
 
-const MIN_DEPARTURE_LEAD_HOURS = 3;
+const MIN_DEPARTURE_LEAD_HOURS = 2;
 const MIN_DEPARTURE_LEAD_MS = MIN_DEPARTURE_LEAD_HOURS * 60 * 60 * 1000;
 
 @Injectable()
@@ -229,7 +234,11 @@ export class AppService {
     });
   }
 
-  async bookFlight(dto: BookFlightDto, idempotencyKey?: string): Promise<BookingResponseDto> {
+  async bookFlight(
+    dto: BookFlightDto,
+    idempotencyKey?: string,
+    chaosOptions?: BookingChaosOptions,
+  ): Promise<BookingResponseDto> {
     const adultsCount =
       dto.adultsCount !== undefined
         ? dto.adultsCount
@@ -239,6 +248,8 @@ export class AppService {
     const childrenCount = dto.childrenCount ?? 0;
     const infantsCount = dto.infantsCount ?? 0;
     const seatsToDeduct = adultsCount + childrenCount;
+    const chaosConfig = chaosOptions?.config ?? readBookingChaosConfig();
+    const chaosRng = chaosOptions?.rng ?? Math.random;
 
     return this.db.transaction(async (tx) => {
       const { response } = await executeIdempotent<BookingResponseDto>({
@@ -246,6 +257,16 @@ export class AppService {
         payload: dto,
         store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
         execute: async () => {
+          const chaosOutcome = rollBookingChaos(chaosConfig, chaosRng);
+          if (chaosOutcome === 'ERROR') {
+            throwSimulatedBookingError({
+              serviceName: 'flight-service',
+              bookingReference: dto.bookingReference,
+              logger: this.logger,
+              rng: chaosRng,
+            });
+          }
+
           const [updatedFlight] = await tx
             .update(flights)
             .set({
@@ -279,6 +300,18 @@ export class AppService {
             })
             .returning();
 
+          const unitPrice = Number(updatedFlight.price);
+          const basePrice = adultsCount * unitPrice + childrenCount * unitPrice * 0.7;
+          const { price, priceChanged } = computeSimulatedPrice({
+            basePrice,
+            serviceName: 'flight-service',
+            bookingReference: dto.bookingReference,
+            config: chaosConfig,
+            logger: this.logger,
+            rng: chaosRng,
+            shouldChangePrice: chaosOutcome === 'PRICE_CHANGE',
+          });
+
           return {
             id: booking.id,
             bookingReference: booking.bookingReference,
@@ -288,6 +321,8 @@ export class AppService {
             adultsCount,
             childrenCount,
             infantsCount,
+            price,
+            priceChanged,
             createdAt: booking.createdAt,
           };
         },

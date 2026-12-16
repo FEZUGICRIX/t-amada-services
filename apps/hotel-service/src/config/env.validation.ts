@@ -7,6 +7,10 @@ export const envSchema = z.object({
   API_PREFIX: z.string().default('api/v1/hotel'),
   DATABASE_URL: z.string().url(),
   ELASTICSEARCH_URL: z.string().url().default('http://localhost:9200'),
+  BOOKING_PRICE_CHANGE_PROBABILITY: z.coerce.number().min(0).max(1).default(0.1),
+  BOOKING_ERROR_PROBABILITY: z.coerce.number().min(0).max(1).default(0.1),
+  BOOKING_PRICE_DELTA_MIN_PERCENT: z.coerce.number().min(0).max(100).default(5),
+  BOOKING_PRICE_DELTA_MAX_PERCENT: z.coerce.number().min(0).max(100).default(15),
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
