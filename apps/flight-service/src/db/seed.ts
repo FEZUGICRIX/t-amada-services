@@ -3257,9 +3257,38 @@ function buildSecondaryTemplates(): FlightTemplate[] {
   return result;
 }
 
+function withMidnightFallbackTemplates(templates: FlightTemplate[]): FlightTemplate[] {
+  const latestByGroup = new Map<string, FlightTemplate>();
+
+  for (const tmpl of templates) {
+    const key = `${tmpl.departureCity}|${tmpl.arrivalCity}|${tmpl.flightType}|${tmpl.flightClass}`;
+    const existing = latestByGroup.get(key);
+    if (!existing || tmpl.departureTimeLocal > existing.departureTimeLocal) {
+      latestByGroup.set(key, tmpl);
+    }
+  }
+
+  const extra: FlightTemplate[] = [];
+  for (const tmpl of latestByGroup.values()) {
+    if (tmpl.departureTimeLocal >= '23:59:00+03:00') {
+      continue;
+    }
+    extra.push({
+      ...tmpl,
+      baseFlightNumber: `${tmpl.baseFlightNumber}-LATE`,
+      departureTimeLocal: '23:59:00+03:00',
+    });
+  }
+
+  return [...templates, ...extra];
+}
+
 function buildDailyFlights(): NewFlight[] {
   const generated: NewFlight[] = [];
-  const allTemplates = [...FLIGHT_TEMPLATES, ...buildSecondaryTemplates()];
+  const allTemplates = withMidnightFallbackTemplates([
+    ...FLIGHT_TEMPLATES,
+    ...buildSecondaryTemplates(),
+  ]);
 
   for (const tmpl of allTemplates) {
     const maxDay = tmpl.flightType === 'OUTBOUND' ? OUTBOUND_HORIZON_DAYS : RETURN_HORIZON_DAYS;

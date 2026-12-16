@@ -11,6 +11,15 @@ import * as schema from './db/schema';
 import { flightBookings, flights, idempotencyKeys } from './db/schema';
 import { CitiesSearchService } from './elasticsearch/cities-search.service';
 
+const ZERO_CHAOS = {
+  config: {
+    priceChangeProbability: 0,
+    errorProbability: 0,
+    priceDeltaMinPercent: 5,
+    priceDeltaMaxPercent: 15,
+  },
+};
+
 describe('flight-service booking idempotency (PostgreSQL integration)', () => {
   let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
@@ -70,8 +79,8 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
       infantsCount: 0,
     };
 
-    const first = await service.bookFlight(dto, key);
-    const second = await service.bookFlight(dto, key);
+    const first = await service.bookFlight(dto, key, ZERO_CHAOS);
+    const second = await service.bookFlight(dto, key, ZERO_CHAOS);
 
     assert.equal(second.id, first.id);
     assert.equal(second.bookingReference, first.bookingReference);
@@ -100,8 +109,8 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
     };
 
     const [first, second] = await Promise.all([
-      service.bookFlight(dto, key),
-      service.bookFlight(dto, key),
+      service.bookFlight(dto, key, ZERO_CHAOS),
+      service.bookFlight(dto, key, ZERO_CHAOS),
     ]);
 
     assert.equal(first.id, second.id);
@@ -129,6 +138,7 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
         adultsCount: 1,
       },
       key,
+      ZERO_CHAOS,
     );
 
     await assert.rejects(
@@ -140,6 +150,7 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
             adultsCount: 2,
           },
           key,
+          ZERO_CHAOS,
         ),
       (err: unknown) =>
         err instanceof Error &&
@@ -159,7 +170,7 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
       adultsCount: 1,
     };
 
-    await assert.rejects(() => service.bookFlight(dto, key), ConflictException);
+    await assert.rejects(() => service.bookFlight(dto, key, ZERO_CHAOS), ConflictException);
 
     const missingKey = `notfound-${randomUUID()}`;
     createdKeys.push(missingKey);
@@ -172,6 +183,7 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
             adultsCount: 1,
           },
           missingKey,
+          ZERO_CHAOS,
         ),
       NotFoundException,
     );
@@ -184,7 +196,7 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
 
     await db.update(flights).set({ availableSeats: 2 }).where(eq(flights.id, flightId));
 
-    const retried = await service.bookFlight(dto, key);
+    const retried = await service.bookFlight(dto, key, ZERO_CHAOS);
     assert.equal(retried.bookingReference, dto.bookingReference);
 
     const [flightRow] = await db.select().from(flights).where(eq(flights.id, flightId));
@@ -202,10 +214,12 @@ describe('flight-service booking idempotency (PostgreSQL integration)', () => {
     const first = await service.bookFlight(
       { resourceId: flightId1, bookingReference: sharedBookingReference, adultsCount: 1 },
       key1,
+      ZERO_CHAOS,
     );
     const second = await service.bookFlight(
       { resourceId: flightId2, bookingReference: sharedBookingReference, adultsCount: 1 },
       key2,
+      ZERO_CHAOS,
     );
 
     assert.notEqual(first.id, second.id);

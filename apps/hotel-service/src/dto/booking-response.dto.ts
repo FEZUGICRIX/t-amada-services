@@ -89,4 +89,16 @@ export class BookingResponseDto {
     description: 'Booking creation timestamp',
   })
   createdAt: Date | string;
+
+  @ApiProperty({
+    example: '34000.00',
+    description: 'Final total booking price formatted to 2 decimal places',
+  })
+  price: string;
+
+  @ApiPropertyOptional({
+    example: false,
+    description: 'Whether the supplier price changed compared to the initial quote',
+  })
+  priceChanged?: boolean;
 }

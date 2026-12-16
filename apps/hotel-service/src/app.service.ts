@@ -8,10 +8,15 @@ import {
 } from '@nestjs/common';
 import { and, asc, desc, eq, gt, gte, ilike, inArray, lte, ne, or, sql, SQL } from 'drizzle-orm';
 import {
+  BookingChaosOptions,
   BookingStatus,
+  computeSimulatedPrice,
   createDrizzleIdempotencyStore,
   executeIdempotent,
   HealthResponseDto,
+  readBookingChaosConfig,
+  rollBookingChaos,
+  throwSimulatedBookingError,
 } from '@t-amada/common';
 import { DRIZZLE, DrizzleDB } from './db/database.module';
 import { hotelBookings, hotelRooms, hotels, idempotencyKeys, type HotelRoom } from './db/schema';
@@ -236,8 +241,14 @@ export class AppService {
     }));
   }
 
-  async bookHotel(dto: CreateBookingDto, idempotencyKey?: string): Promise<BookingResponseDto> {
-    this.resolveNights(dto.checkIn, dto.checkOut);
+  async bookHotel(
+    dto: CreateBookingDto,
+    idempotencyKey?: string,
+    chaosOptions?: BookingChaosOptions,
+  ): Promise<BookingResponseDto> {
+    const nightsCount = this.resolveNights(dto.checkIn, dto.checkOut) ?? 1;
+    const chaosConfig = chaosOptions?.config ?? readBookingChaosConfig();
+    const chaosRng = chaosOptions?.rng ?? Math.random;
 
     let hotelIdToSync: string | undefined;
 
@@ -247,6 +258,16 @@ export class AppService {
         payload: dto,
         store: createDrizzleIdempotencyStore(tx, idempotencyKeys, eq),
         execute: async () => {
+          const chaosOutcome = rollBookingChaos(chaosConfig, chaosRng);
+          if (chaosOutcome === 'ERROR') {
+            throwSimulatedBookingError({
+              serviceName: 'hotel-service',
+              bookingReference: dto.bookingReference,
+              logger: this.logger,
+              rng: chaosRng,
+            });
+          }
+
           const requestedItems = await this.resolveRequestedRooms(tx, dto);
           const totalRoomsCount = requestedItems.reduce((sum, item) => sum + item.quantity, 0);
           const sortedItems = [...requestedItems].sort((a, b) => a.roomId.localeCompare(b.roomId));
@@ -322,6 +343,22 @@ export class AppService {
             })
             .returning();
 
+          const basePrice =
+            responseItems.reduce(
+              (sum, item) => sum + Number(item.pricePerNight) * item.quantity,
+              0,
+            ) * nightsCount;
+
+          const { price, priceChanged } = computeSimulatedPrice({
+            basePrice,
+            serviceName: 'hotel-service',
+            bookingReference: dto.bookingReference,
+            config: chaosConfig,
+            logger: this.logger,
+            rng: chaosRng,
+            shouldChangePrice: chaosOutcome === 'PRICE_CHANGE',
+          });
+
           return {
             id: newBooking.id,
             bookingReference: newBooking.bookingReference,
@@ -332,6 +369,8 @@ export class AppService {
             checkIn: newBooking.checkIn,
             checkOut: newBooking.checkOut,
             status: newBooking.status,
+            price,
+            priceChanged,
             createdAt: newBooking.createdAt,
           };
         },
